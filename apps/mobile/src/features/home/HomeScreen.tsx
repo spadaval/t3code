@@ -479,7 +479,7 @@ export function HomeScreen(props: HomeScreenProps) {
     snoozedShelfExpanded,
     workingShelfEnabled,
     workingShelfExpanded,
-    boringSidebarEnabled,
+    projectFolderMode,
     collapsedProjectFolderKeys,
     toggledGroupKeys,
     toggleThreadGroup,
@@ -497,7 +497,7 @@ export function HomeScreen(props: HomeScreenProps) {
     toggleShowAll: toggleProjectFolderShowAll,
     resolveNewThreadProject,
   } = useThreadListProjectFolders({
-    enabled: boringSidebarEnabled,
+    mode: projectFolderMode,
     projectScopes,
     threads: props.threads,
     filterScope: scopedProjectGroup,
@@ -606,7 +606,7 @@ export function HomeScreen(props: HomeScreenProps) {
     props.threads.some((thread) => thread.archivedAt === null) ||
     props.pendingTasks.length > 0 ||
     threadListLayout.settledCount > 0 ||
-    (boringSidebarEnabled &&
+    (projectFolderMode === "boring" &&
       (props.projects.some((project) => project.pinnedAt != null && project.archivedAt == null) ||
         scopedProjectGroup !== null ||
         (threadListLayout.projectFolders?.length ?? 0) > 0));

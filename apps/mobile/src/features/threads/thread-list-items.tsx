@@ -582,7 +582,8 @@ const FOLDER_DOT_CLASS_NAME: Record<ProjectFolderDot, string> = {
 };
 
 const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeader(props: {
-  readonly scope: HomeProjectScope;
+  readonly scope: HomeProjectScope | undefined;
+  readonly folderKey: string;
   readonly collapsed: boolean;
   readonly hiddenCount: number;
   readonly dot: ProjectFolderDot | null;
@@ -594,20 +595,21 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
 }) {
   const gt = useGT();
   const { scope, targetProject, onNewThreadInProject } = props;
-  const project = scope.representative;
+  const project = scope?.representative;
+  const title = scope?.title ?? gt`Other`;
   const sidebarPane = props.pane === "sidebar";
   const mutedText = sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-muted";
   const mutedTint = sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted";
   const folderLabel =
     props.dot === "attention"
-      ? gt`${{ project: scope.title }}, needs you`
+      ? gt`${{ project: title }}, needs you`
       : props.dot === "failed"
-        ? gt`${{ project: scope.title }}, failed`
+        ? gt`${{ project: title }}, failed`
         : props.dot === "unread"
-          ? gt`${{ project: scope.title }}, done`
+          ? gt`${{ project: title }}, done`
           : props.dot === "working"
-            ? gt`${{ project: scope.title }}, working`
-            : scope.title;
+            ? gt`${{ project: title }}, working`
+            : title;
   return (
     <View className={cn("mt-2 flex-row items-center", sidebarPane ? "pl-3 pr-1" : "pl-5 pr-3")}>
       <Pressable
@@ -616,18 +618,22 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
         accessibilityState={{ disabled: props.disabled, expanded: !props.collapsed }}
         className="min-h-10 flex-1 flex-row items-center gap-2 pr-2"
         disabled={props.disabled}
-        onPress={() => props.onToggle(scope.key)}
+        onPress={() => props.onToggle(props.folderKey)}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       >
-        <ProjectFavicon
-          environmentId={project.environmentId}
-          faviconPath={project.faviconPath}
-          projectIcon={project.projectIcon}
-          size={20}
-          projectTitle={project.title}
-          workspaceRoot={project.workspaceRoot}
-          fallbackProjects={groupIconFallbacks(scope.projects, project)}
-        />
+        {project && scope ? (
+          <ProjectFavicon
+            environmentId={project.environmentId}
+            faviconPath={project.faviconPath}
+            projectIcon={project.projectIcon}
+            size={20}
+            projectTitle={project.title}
+            workspaceRoot={project.workspaceRoot}
+            fallbackProjects={groupIconFallbacks(scope.projects, project)}
+          />
+        ) : (
+          <SymbolView name="folder" size={20} tintColorClassName={mutedTint} type="monochrome" />
+        )}
         <Text
           className={cn(
             "min-w-0 flex-1 text-base font-t3-medium",
@@ -635,7 +641,7 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
           )}
           numberOfLines={1}
         >
-          {scope.title}
+          {title}
         </Text>
         {props.dot ? (
           <View className={cn("h-1.5 w-1.5 rounded-full", FOLDER_DOT_CLASS_NAME[props.dot])} />
@@ -648,7 +654,7 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
       </Pressable>
       {targetProject && onNewThreadInProject ? (
         <Pressable
-          accessibilityLabel={gt`New thread in ${{ project: scope.title }}`}
+          accessibilityLabel={gt`New thread in ${{ project: title }}`}
           accessibilityRole="button"
           className="h-10 w-8 items-center justify-center"
           onPress={() => onNewThreadInProject(targetProject)}
@@ -662,7 +668,7 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
         importantForAccessibility="no"
         className="h-10 w-7 items-center justify-center"
         disabled={props.disabled}
-        onPress={() => props.onToggle(scope.key)}
+        onPress={() => props.onToggle(props.folderKey)}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       >
         <SymbolView
@@ -962,10 +968,10 @@ export function renderThreadListProjectFolderRow(input: {
     );
   }
   const scope = input.scopeByKey.get(input.item.folderKey);
-  if (scope === undefined) return null;
-  const targetProject = input.resolveNewThreadProject(scope);
+  const targetProject = scope && input.resolveNewThreadProject(scope);
   return (
     <ThreadListProjectFolderHeader
+      folderKey={input.item.folderKey}
       scope={scope}
       collapsed={input.item.collapsed}
       hiddenCount={input.item.hiddenCount}
@@ -2271,23 +2277,22 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     </View>
   ) : null;
 
+  const rowError = showsError
+    ? {
+        text: thread.runtime?.lastError ?? "",
+        className: selected
+          ? selectedThreadRowColors.mutedForegroundClassName
+          : status === "limited"
+            ? "text-warning-foreground"
+            : "text-danger-foreground",
+      }
+    : null;
   const cardContent = (
     <ThreadRowLines
       content={rowItemContent}
       layout={props.outline?.differences.layout ?? rowLayout}
       projectIconReplacement={replacesProjectIcon ? selectionCheckbox : undefined}
-      error={
-        showsError
-          ? {
-              text: thread.runtime?.lastError ?? "",
-              className: selected
-                ? selectedThreadRowColors.mutedForegroundClassName
-                : status === "limited"
-                  ? "text-warning-foreground"
-                  : "text-danger-foreground",
-            }
-          : null
-      }
+      error={rowError}
       topTrailing={
         hasTopTrailing ? (
           <>
@@ -2361,8 +2366,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
 
   const showsSlimIssues =
     Boolean(firstIssue) && !rowLayout.hidden.some((token) => token.id === "issues");
+  const showsFolderPr =
+    inFolder && Boolean(pr) && !rowLayout.hidden.some((token) => token.id === "pullRequest");
   const slimAccessibilityActions = useMemo(
     () => [
+      ...(showsFolderPr && prBadgeLabel && !props.preview
+        ? [{ name: "openPullRequests", label: prBadgeLabel }]
+        : []),
       ...(showsSlimIssues && issueBadgeLabel && !props.preview
         ? [{ name: "openIssues", label: issueBadgeLabel }]
         : []),
@@ -2378,6 +2388,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       issueBadgeLabel,
       pendingSync,
       props.preview,
+      showsFolderPr,
+      prBadgeLabel,
       showsSlimIssues,
       showsWoke,
     ],
@@ -2483,6 +2495,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           selectionMode
             ? undefined
             : (event) => {
+                if (event.nativeEvent.actionName === "openPullRequests") handleOpenPullRequests();
                 if (event.nativeEvent.actionName === "openIssues") handleOpenIssues();
                 if (event.nativeEvent.actionName === "dismissWoke") handleAcknowledgeWoke();
                 if (event.nativeEvent.actionName === "hostPressure" && hostPressure) {
@@ -2540,6 +2553,22 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             >
               {thread.title}
             </Text>
+            {inFolder && (rowError || showsFolderPr) ? (
+              <View className="mt-1 flex-row items-center gap-2">
+                {rowError ? (
+                  <Text className={cn("flex-1 text-xs", rowError.className)} numberOfLines={1}>
+                    {rowError.text}
+                  </Text>
+                ) : null}
+                {showsFolderPr
+                  ? threadRowItemNode(
+                      { id: "pullRequest", form: null, key: "pullRequest" },
+                      rowItemContent,
+                      m,
+                    )
+                  : null}
+              </View>
+            ) : null}
             {!inFolder && providerNameLabel ? (
               <Text
                 className={cn(

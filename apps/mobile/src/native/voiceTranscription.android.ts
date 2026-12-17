@@ -20,6 +20,8 @@ type GoogleTranscriptionModule = {
   cancel(id: number): Promise<void>;
   readonly LiveVoiceRecorder?: new () => NativeVoiceRecorder<RecordingStatus, RecorderState>;
   startLive?(id: number, uri: string, locale: string, mode: number): Promise<string>;
+  waitForBluetoothInput(): Promise<boolean>;
+  cancelBluetoothInputWait(): void;
 };
 
 const native = requireOptionalNativeModule<GoogleTranscriptionModule>("T3VoiceTranscription");
@@ -41,6 +43,18 @@ const nativeErrorMessages: Readonly<Record<string, string | Msg>> = {
 };
 
 let nextOperationId = 0;
+
+/**
+ * Settles once the Bluetooth call link carries audio, after a short beep through it.
+ * Resolves true when the beep played, false when cancelled or unavailable.
+ */
+export async function waitForBluetoothInput(): Promise<boolean> {
+  return (await native?.waitForBluetoothInput()) ?? false;
+}
+
+export function cancelBluetoothInputWait() {
+  native?.cancelBluetoothInputWait();
+}
 
 export function createLiveVoiceRecorder() {
   return Number(Platform.Version) >= 31 && native?.LiveVoiceRecorder

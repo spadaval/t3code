@@ -30,6 +30,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import { observeServerTime } from "../clock.ts";
+import { continuesSession, isHandoffPrepared } from "../connection/handoff.ts";
 import { connectionProjectionPhase, type PreparedConnection } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
@@ -598,7 +599,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           ...next,
           removedAt: removedAt ?? next.removedAt,
           snapshot: Option.some(applied.snapshot),
-          status: waiting ? "synchronizing" : "live",
+          status: waiting && next.status !== "live" ? "synchronizing" : "live",
           error: Option.none(),
         };
       }
@@ -703,7 +704,11 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           : {}),
         snapshot: Option.some(nextSnapshot),
         status:
-          fromHttp && disconnected ? "cached" : waiting || fromHttp ? "synchronizing" : "live",
+          fromHttp && disconnected
+            ? "cached"
+            : (waiting && next.status !== "live") || fromHttp
+              ? "synchronizing"
+              : "live",
         error: Option.none(),
         generation,
         removedAt: authoritative ? EMPTY_REMOVALS : next.removedAt,
@@ -952,7 +957,12 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         }
         if (current !== null) yield* Fiber.interrupt(current.fiber);
         const identity = descriptorShellIdentity(prepared?.descriptor);
-        if (prepared === null || identity === null || canPipelineDirectSocket(prepared)) {
+        if (
+          prepared === null ||
+          identity === null ||
+          canPipelineDirectSocket(prepared) ||
+          (claim === undefined && isHandoffPrepared(prepared))
+        ) {
           return [null, null] as const;
         }
         // Items a closed session still has in flight must not land on the rows this loads.
@@ -1118,7 +1128,12 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           );
           verifiedConfigIdentity.set(session, identity);
         }
-        const early = yield* useEarlyLoad(currentPrepared, session);
+        const handedOff =
+          previousSubscription !== null &&
+          continuesSession(session, previousSubscription.session) &&
+          (yield* SubscriptionRef.get(state)).status === "live" &&
+          canResumeFrom(yield* Ref.get(origin), identity, yield* Clock.currentTimeMillis);
+        const early = handedOff ? null : yield* useEarlyLoad(currentPrepared, session);
         const earlyExit = early === null ? null : yield* awaitEarlyLoad(early, identity);
         if (verification !== undefined) {
           const settled = yield* pollOpeningVerification(verification);
@@ -1174,8 +1189,9 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
                 yield* queueMismatchReload;
               }
             }
+            // Keep completion tracking and the watchdog even for a quiet handoff.
             yield* Ref.set(awaitingCompletion, true);
-            yield* setSynchronizing;
+            if (!handedOff) yield* setSynchronizing;
             yield* armSyncWatchdog(session, nextAttemptId);
             return nextAttemptId;
           }),

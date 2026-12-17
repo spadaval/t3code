@@ -1,5 +1,6 @@
 import { useMessages } from "gt-react-native";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import * as Haptics from "expo-haptics";
 import { useAtomValue } from "@effect/atom-react";
 import { AudioModule, RecordingPresets, type RecordingStatus } from "expo-audio";
 import { File } from "expo-file-system";
@@ -17,7 +18,7 @@ import {
   rememberMicrophones,
 } from "../../lib/microphonePriority";
 import { getLocalVoiceTranscriber } from "../../native/voiceTranscription";
-import { createVoiceRecorder } from "../../native/voiceRecorder";
+import { bluetoothRouteWait, createVoiceRecorder } from "../../native/voiceRecorder";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { getNativeShowcaseScene } from "../showcase/nativeShowcaseScene";
 import {
@@ -52,7 +53,17 @@ const VOICE_RECORDING_OPTIONS = {
   numberOfChannels: RecordingPresets.HIGH_QUALITY.numberOfChannels,
   bitRate: RecordingPresets.HIGH_QUALITY.bitRate,
   isMeteringEnabled: true,
-  ...(Platform.OS === "ios" ? IOS_RECORDING_OPTIONS : ANDROID_RECORDING_OPTIONS),
+  ...(Platform.OS === "ios"
+    ? IOS_RECORDING_OPTIONS
+    : {
+        ...ANDROID_RECORDING_OPTIONS,
+        // The default MIC source skips the noise suppression Android tunes for speech-to-text.
+        audioSource: "voice_recognition" as const,
+        // Every transcriber hears 16 kHz mono; recording only that makes decoding ~3x cheaper.
+        sampleRate: 16000,
+        numberOfChannels: 1,
+        bitRate: 32000,
+      }),
 };
 
 function keepScreenAwake(tag: string): () => void {
@@ -145,6 +156,14 @@ export const voiceInputAtom = Atom.make((get) => {
         url: status.url,
       });
     },
+    ...(bluetoothRouteWait && {
+      waitForBluetoothRoute: async () => {
+        if (await bluetoothRouteWait?.wait()) {
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+        }
+      },
+      cancelBluetoothRouteWait: bluetoothRouteWait.cancel,
+    }),
     selectInput: (inputs) => {
       const known = recordingMicrophoneOrder;
       if (!known) return null;
@@ -198,6 +217,7 @@ export const voiceInputAtom = Atom.make((get) => {
       }
     },
     releaseRecording: async () => {
+      bluetoothRouteWait?.cancel();
       if (audioToken) await releaseAudioSession(audioToken);
       audioToken = null;
     },

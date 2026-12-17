@@ -222,6 +222,54 @@ describe("Spec: Environment Shell Synchronization", () => {
     );
   });
 
+  it.effect("keeps shell rows live across a failed upgrade and resumes on the next route", () => {
+    const lan = "http://192.168.1.71:3773";
+    const otherLan = "http://192.168.1.72:3773";
+    const box = Shell.box("env-shell-upgrade", {
+      aliasOrigins: [lan, otherLan],
+      dpopEnabled: true,
+    });
+    return Story.make({
+      name: "shell-route-handoff",
+      hosts: [box],
+      initialCloudAccount: { accountId: "account-1" },
+    })(
+      Shell.open(box, { transport: "relay", http: "snapshot" }),
+      Shell.acceptSub(box),
+      Shell.push(box, Shell.synced()),
+      Shell.expectLive(box, { sequence: HTTP_SEQUENCE }),
+      Story.Connection.setEndpoint(box, { origin: lan, failSocketOpen: true }),
+      Story.Connection.pushDiscovery(box, { directEndpoints: [{ httpBaseUrl: lan, kind: "lan" }] }),
+      Story.do("wait for the LAN socket attempt", (state) =>
+        state.host(box).awaitSocket(1).pipe(Effect.asVoid),
+      ),
+      Story.advance("1 second"),
+      Story.Connection.expectTransport(box, { openSocketCount: 1 }),
+      Story.Connection.expectState(box, {
+        phase: "connected",
+        generation: 1,
+        prepared: { targetTag: "RelayConnectionTarget" },
+      }),
+      Shell.push(box, Shell.threadRemoved(HTTP_SEQUENCE + 1, "old-thread")),
+      Shell.expectLive(box, { sequence: HTTP_SEQUENCE + 1 }),
+      Story.Connection.pushDiscovery(box, {
+        directEndpoints: [{ httpBaseUrl: otherLan, kind: "lan" }],
+      }),
+      Shell.acceptSub(box, { match: { afterSequence: HTTP_SEQUENCE + 1 } }),
+      Story.Connection.expectState(box, {
+        phase: "connected",
+        generation: 1,
+        prepared: { httpBaseUrlContains: otherLan },
+      }),
+      Shell.expectSnapshot(box, { status: "live", sequence: HTTP_SEQUENCE + 1 }),
+      Shell.expectCounts(box, { http: 1, subs: 2 }),
+      Shell.push(box, Shell.threadRemoved(HTTP_SEQUENCE + 2, "another-thread")),
+      Shell.expectLive(box, { sequence: HTTP_SEQUENCE + 2 }),
+      Shell.push(box, Shell.synced()),
+      Shell.expectLive(box, { sequence: HTTP_SEQUENCE + 2 }),
+    );
+  });
+
   it.effect("keeps shell stream alive across platform bearer credential rotation", () => {
     const box = Shell.box("env-cred-rotate", {
       acceptedBearerTokens: ["token-v1", "token-v2"],

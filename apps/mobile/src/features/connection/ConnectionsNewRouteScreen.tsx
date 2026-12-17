@@ -122,7 +122,7 @@ function PairingForm({
       mountedRef.current = false;
     };
   }, []);
-  const [scannerLocked, setScannerLocked] = useState(false);
+  const scannerLocked = useRef(false);
   const showSignIn = account === "signed-out" || account === "loading";
   const signInFirst = showSignIn && !routeFor && !routePairingUrl;
   // Wait for a tap when sign-in comes first, and park the camera after a good scan.
@@ -157,6 +157,7 @@ function PairingForm({
   const handleScanPress = async () => {
     const permission = await requestCameraPermission();
     if (permission.granted) {
+      scannerLocked.current = false;
       setScannerPaused(false);
       return;
     }
@@ -172,20 +173,20 @@ function PairingForm({
   };
 
   const handleQrScan = ({ data }: { readonly data: string }) => {
-    if (scannerLocked) {
+    if (scannerLocked.current || connecting) {
       return;
     }
 
-    setScannerLocked(true);
+    // A camera can deliver two scans before the paused state renders. Pair once per scan.
+    scannerLocked.current = true;
 
     try {
       const pairingUrl = extractPairingUrlFromQrPayload(data);
       const { host, code } = parsePairingUrl(pairingUrl);
       setHostInput(host);
       setCodeInput(code);
-      onChangeConnectionPairingUrl(pairingUrl);
       setScannerPaused(true);
-      setScannerLocked(false);
+      void connectWith(pairingUrl);
     } catch (error) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Dialog.alert(
@@ -195,13 +196,14 @@ function PairingForm({
           : gt`Scanned QR code was not recognized.`,
       );
       setTimeout(() => {
-        setScannerLocked(false);
+        scannerLocked.current = false;
       }, 600);
     }
   };
 
-  const handleSubmit = async () => {
-    const pairingUrl = buildPairingUrl(hostInput, codeInput);
+  const handleSubmit = () => connectWith(buildPairingUrl(hostInput, codeInput));
+
+  const connectWith = async (pairingUrl: string) => {
     setOwnAttempt(true);
     setSubmitError(null);
     setIsSubmitting(true);

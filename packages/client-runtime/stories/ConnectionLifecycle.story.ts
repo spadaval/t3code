@@ -225,8 +225,11 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
         Story.advance("2600 millis"),
         Story.advance("2600 millis"),
         Story.advance("500 millis"),
-        Story.Client.awaitConnected(box, { minGeneration: 2 }),
-        Connection.expectState(box, { prepared: { httpBaseUrl: "http://100.101.102.20:3773" } }),
+        Connection.expectState(box, {
+          phase: "connected",
+          generation: 1,
+          prepared: { httpBaseUrl: "http://100.101.102.20:3773" },
+        }),
       );
     },
   );
@@ -283,8 +286,10 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
         Auth.setHostFault(box, { wsTicket: null }),
         Story.Network.wakeup("network-changed"),
         Story.advance("1 second"),
-        Story.Client.awaitConnected(box, { minGeneration: 2 }),
+        Story.Client.awaitPhase(box, "connected", (state) => state.refusedRouteIds.length === 0),
         Connection.expectState(box, {
+          phase: "connected",
+          generation: 1,
           hasRefusedRoutes: false,
           prepared: { targetTag: "BearerConnectionTarget" },
         }),
@@ -300,7 +305,10 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
             network: "tailscale",
           },
         }),
-        Story.Client.expectConnected(box, { generation: 2 }),
+        Story.Client.expectConnected(box, { generation: 1 }),
+        Connection.expectTransport(box, { openSocketCount: 2 }),
+        Story.advance("5 seconds"),
+        Connection.expectTransport(box, { openSocketCount: 1 }),
       );
     },
   );

@@ -25,11 +25,18 @@ class T3VoiceTranscriptionModule : Module() {
   private val lock = Any()
   private var operation: Pair<Int, Job>? = null
   private val recorders = ConcurrentHashMap<String, LiveVoiceRecorder>()
+  private val bluetoothWait by lazy { BluetoothInputWait(requireNotNull(appContext.reactContext)) }
 
   override fun definition() = ModuleDefinition {
     Name("T3VoiceTranscription")
 
     defineDecodeRecording()
+
+    AsyncFunction("waitForBluetoothInput") { promise: Promise ->
+      bluetoothWait.start { ready -> promise.resolve(ready) }
+    }
+
+    Function("cancelBluetoothInputWait") { bluetoothWait.cancel() }
 
     AsyncFunction("checkAvailability").Coroutine<Boolean> {
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {

@@ -18,9 +18,16 @@ export function useThreadListShelfPreferences() {
   const workingShelfEnabled = loaded && preferencesResult.value.workingShelfEnabled !== false;
   const workingShelfExpanded =
     loaded && preferencesResult.value.threadListWorkingShelfExpanded === true;
-  const boringSidebarEnabled = loaded && preferencesResult.value.boringSidebarEnabled === true;
+  const groupByProject = loaded && preferencesResult.value.threadListGroupByProject === true;
+  const projectFolderMode = groupByProject
+    ? "active"
+    : loaded && preferencesResult.value.boringSidebarEnabled
+      ? "boring"
+      : null;
   const collapsedFolders = loaded
-    ? preferencesResult.value.threadListCollapsedProjectFolders
+    ? groupByProject
+      ? preferencesResult.value.collapsedProjectGroups
+      : preferencesResult.value.threadListCollapsedProjectFolders
     : null;
   const collapsedProjectFolderKeys = useMemo(
     () => new Set(collapsedFolders ?? []),
@@ -58,9 +65,10 @@ export function useThreadListShelfPreferences() {
     if (!loaded) return;
     void savePreferences({
       transform: (current) => {
-        const next = new Set(current.threadListCollapsedProjectFolders ?? []);
+        const key = groupByProject ? "collapsedProjectGroups" : "threadListCollapsedProjectFolders";
+        const next = new Set(current[key] ?? []);
         if (!next.delete(folderKey)) next.add(folderKey);
-        return { threadListCollapsedProjectFolders: [...next] };
+        return { [key]: [...next] };
       },
     });
   };
@@ -84,7 +92,7 @@ export function useThreadListShelfPreferences() {
     snoozedShelfExpanded,
     workingShelfEnabled,
     workingShelfExpanded,
-    boringSidebarEnabled,
+    projectFolderMode,
     collapsedProjectFolderKeys,
     toggledGroupKeys,
     toggleThreadGroup,

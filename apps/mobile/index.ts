@@ -11,7 +11,8 @@ import "./src/features/observability/observe";
 import { waitForEarlyStartup } from "./src/startup";
 import { registerRootComponent } from "expo";
 import { createElement, useEffect, useState, type ComponentType } from "react";
-import { LogBox } from "react-native";
+import { BackHandler, LogBox, Platform, ToastAndroid } from "react-native";
+import { createExitGuard } from "./src/lib/exitGuard";
 
 if (process.env.EXPO_PUBLIC_SHOWCASE === "1") {
   LogBox.ignoreAllLogs();
@@ -52,4 +53,13 @@ function LaunchRoot() {
   return App === null ? null : createElement(App);
 }
 
+// Before the app mounts, so every screen's Back listener runs ahead of it.
+if (Platform.OS === "android") {
+  BackHandler.addEventListener(
+    "hardwareBackPress",
+    createExitGuard(Date.now, () =>
+      ToastAndroid.show("Press back again to exit", ToastAndroid.SHORT),
+    ),
+  );
+}
 registerRootComponent(LaunchRoot);

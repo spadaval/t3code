@@ -63,4 +63,40 @@ describe("createLazyVoiceRecorder", () => {
     expect(encoded.release).toHaveBeenCalledOnce();
     recorder.release();
   });
+
+  it("holds recording until a routed Bluetooth microphone is live, not when routing fails", async () => {
+    const earbuds = { uid: "bt", name: "Earbuds", type: "BluetoothSCO" };
+    const routing = Promise.withResolvers<void>();
+    const linkLive = Promise.withResolvers<void>();
+    const waitForBluetoothRoute = vi.fn(() => {
+      routing.resolve();
+      return linkLive.promise;
+    });
+    const native = createNativeRecorder("file:///voice.m4a");
+    const recorder = createLazyVoiceRecorder({
+      getDestination: () => "local",
+      create: () => native,
+      onStatus: () => {},
+      selectInput: () => earbuds,
+      waitForBluetoothRoute,
+    });
+    let prepared = false;
+    const preparing = recorder.prepareToRecordAsync().then(() => (prepared = true));
+    await routing.promise;
+    expect(prepared).toBe(false);
+    linkLive.resolve();
+    await preparing;
+
+    const failing = createNativeRecorder("file:///voice-2.m4a");
+    failing.setInput.mockImplementation(() => Promise.reject(new Error("Routing timed out")));
+    const failed = createLazyVoiceRecorder({
+      getDestination: () => "local",
+      create: () => failing,
+      onStatus: () => {},
+      selectInput: () => earbuds,
+      waitForBluetoothRoute,
+    });
+    await expect(failed.prepareToRecordAsync()).resolves.toBeUndefined();
+    expect(waitForBluetoothRoute).toHaveBeenCalledOnce();
+  });
 });

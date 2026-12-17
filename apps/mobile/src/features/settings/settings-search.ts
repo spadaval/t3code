@@ -136,6 +136,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`working section`,
     msg({ context: "settings search keyword" })`new threads`,
     msg({ context: "settings search keyword" })`last project`,
+    "group by project",
+    "project folders",
   ],
   SettingsThreads: [
     msg({ context: "settings search keyword" })`new threads`,
@@ -168,6 +170,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`streaming haptics`,
     msg({ context: "settings search keyword" })`vibration`,
     msg({ context: "settings search keyword" })`vibrate`,
+    "fire and forget",
+    "return to list after sending",
   ],
   SettingsArchive: [
     msg({ context: "settings search keyword" })`archive`,

@@ -519,6 +519,110 @@ describe("buildThreadListItems", () => {
   });
 });
 
+describe("buildThreadListItems project folders", () => {
+  const group = (id: string) => ({
+    key: `group:${id}`,
+    memberProjectRefs: [{ environmentId, projectId: ProjectId.make(id) }],
+  });
+  const sent = (id: string, projectId: string, at: string, extra = {}) =>
+    makeThread({
+      id: ThreadId.make(id),
+      title: id,
+      projectId: ProjectId.make(projectId),
+      createdAt: "2026-06-01T00:00:00.000Z",
+      latestUserAuthoredMessageAt: at,
+      ...extra,
+    });
+  const threads = [
+    sent("a-old", "alpha", "2026-06-01T01:00:00.000Z"),
+    sent("b-new", "beta", "2026-06-01T05:00:00.000Z"),
+    sent("a-new", "alpha", "2026-06-01T03:00:00.000Z", { hasPendingApprovals: true }),
+    sent("pinned", "beta", "2026-06-01T09:00:00.000Z", { pinnedAt: "2026-06-01T00:00:00.000Z" }),
+    sent("g-run", "gamma", "2026-06-01T07:00:00.000Z"),
+  ];
+  const build = (
+    collapsed: ReadonlyArray<string>,
+    selectedThreadKey: string | null = null,
+    mode: "active" | "boring" = "active",
+  ) =>
+    buildThreadListItems({
+      threads,
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      workingShelfEnabled: true,
+      workingShelfExpanded: true,
+      isWorking: (thread) => thread.id === "g-run",
+      selectedThreadKey,
+      projectFolders: {
+        mode,
+        showAllKeys: new Set(),
+        groups: [group("alpha"), group("beta"), group("gamma")],
+        collapsedKeys: new Set(collapsed),
+      },
+    });
+
+  it("places idle project folders between pinned rows and Working, latest message first", () => {
+    const layout = build([]);
+    expect(layout.items.map((item) => item.thread.id)).toEqual([
+      "pinned",
+      "b-new",
+      "a-new",
+      "a-old",
+      "g-run",
+    ]);
+    expect(
+      buildThreadListRowItems({
+        items: layout.items,
+        pendingTasks: [],
+        projectFolders: layout.projectFolders,
+        workingCount: layout.workingCount,
+        workingShelfExpanded: true,
+        workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
+      }).map((item) =>
+        item.type === "list-thread"
+          ? `${item.item.thread.id}${item.item.variant === "folder" ? " (in folder)" : ""}`
+          : item.key,
+      ),
+    ).toEqual([
+      "pinned",
+      "list-project-folder:group:beta",
+      "b-new (in folder)",
+      "list-project-folder:group:alpha",
+      "a-new (in folder)",
+      "a-old (in folder)",
+      "list-working-shelf",
+      "g-run",
+    ]);
+
+    const labs = build([], null, "boring");
+    expect(labs.workingCount).toBe(0);
+    expect(labs.projectFolders?.map((folder) => folder.key)).toEqual([
+      "group:alpha",
+      "group:beta",
+      "group:gamma",
+    ]);
+  });
+
+  it("keeps the selected thread visible and reports only hidden activity when collapsed", () => {
+    const closed = build(["group:alpha", "group:beta"]);
+    expect(closed.items.map((item) => item.thread.id)).toEqual(["pinned", "g-run"]);
+    expect(closed.projectFolders?.map((folder) => [folder.hiddenCount, folder.dot])).toEqual([
+      [1, null],
+      [2, "attention"],
+    ]);
+
+    const selected = build(["group:alpha"], `${environmentId}:a-new`);
+    expect(selected.items.map((item) => item.thread.id)).toEqual([
+      "pinned",
+      "b-new",
+      "a-new",
+      "g-run",
+    ]);
+    expect(selected.projectFolders?.[1]?.dot).toBeNull();
+  });
+});
+
 describe("buildThreadListItems settled paging", () => {
   it("caps the settled tail at settledLimit and reports the hidden count", () => {
     const threads = [

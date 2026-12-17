@@ -662,6 +662,7 @@ export const Connection = {
       readonly minSocketCount?: number;
       readonly socketCountUnchanged?: boolean;
       readonly allSocketsClosed?: boolean;
+      readonly openSocketCount?: number;
       readonly httpRequests?: {
         readonly pathname: string;
         readonly count?: number;
@@ -681,6 +682,11 @@ export const Connection = {
       if (expected.socketCountUnchanged === true) {
         expect(host.sockets).toHaveLength(
           hostStore.require(state, box).rememberedSocketCount ?? -1,
+        );
+      }
+      if (expected.openSocketCount !== undefined) {
+        expect(host.sockets.filter((s) => s.readyState === FakeWebSocket.OPEN)).toHaveLength(
+          expected.openSocketCount,
         );
       }
       if (expected.allSocketsClosed === true) {

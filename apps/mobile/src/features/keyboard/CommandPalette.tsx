@@ -416,7 +416,11 @@ export function CommandPalette(props: {
           "project folders",
           gt`Boring sidebar (group by project)`,
         ],
-        run: () => void savePreferences({ boringSidebarEnabled: !boringSidebarEnabled }),
+        run: () =>
+          void savePreferences({
+            boringSidebarEnabled: !boringSidebarEnabled,
+            threadListGroupByProject: false,
+          }),
       });
     }
     if (canTriage) {

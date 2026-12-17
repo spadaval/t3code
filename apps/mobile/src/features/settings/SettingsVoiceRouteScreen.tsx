@@ -44,6 +44,7 @@ import { SettingsDragHandle } from "./components/SettingsDragHandle";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { DictationPreferencesSection } from "./DictationPreferencesSection";
 import {
   deviceMicrophoneOrder,
   localVoiceTranscriberAtom,
@@ -494,6 +495,7 @@ export function SettingsVoiceAdvancedRouteScreen() {
             );
           })}
         </SettingsSection>
+        <DictationPreferencesSection />
         <ReadAloudSection />
       </ScrollView>
     </SettingsScreen>

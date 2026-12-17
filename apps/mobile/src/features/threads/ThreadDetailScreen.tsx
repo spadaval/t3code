@@ -2,6 +2,8 @@ import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useSidebarWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
+import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
+import { useFireAndForget } from "./useFireAndForget";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import {
   isAtomCommandInterrupted,
@@ -555,6 +557,8 @@ function ThreadDetailBody(
   const [composerOwnsKeyboard, setComposerOwnsKeyboard] = useState(false);
   if (sidebarSearchActive && composerOwnsKeyboard) setComposerOwnsKeyboard(false);
   const navigation = useNavigation();
+  const exitToThreadList = useWorkspaceBackNavigation();
+  const fireAndForget = useFireAndForget();
   const openLinkedThread = useOpenLinkedThread();
   const openInspector = useOpenThreadInspector();
   const { session: voiceInputSession, pendingSendOwnerKey } = useGlobalVoiceInput();
@@ -1555,6 +1559,20 @@ function ThreadDetailBody(
       dismissingKeyboard = true;
     });
     if (messageId === null || scope.aborted) {
+      return messageId;
+    }
+    // Back-and-forth chat stays put; only a thread's opening message sends you off. The feed
+    // may be a paged window, so a started turn also marks the thread as underway.
+    if (
+      fireAndForget() &&
+      !hasUserMessage &&
+      props.selectedThread.latestRun === null &&
+      props.selectedThreadQueueCount === 0 &&
+      !props.draftMode &&
+      props.connectionStateLabel === "connected"
+    ) {
+      composerEditorRef.current?.blur();
+      exitToThreadList();
       return messageId;
     }
 

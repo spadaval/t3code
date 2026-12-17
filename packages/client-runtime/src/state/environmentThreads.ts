@@ -41,6 +41,8 @@ import { HttpClient } from "effect/http";
 
 import { observeServerTime } from "../clock.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
+import { continuesSession } from "../connection/handoff.ts";
+import type { RpcSession } from "../rpc/session.ts";
 import { connectionProjectionPhase } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
@@ -1701,6 +1703,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     defectRetries += 1;
     return setStreamError(new ThreadSyncError()).pipe(Effect.andThen(Effect.sleep(retryDelay)));
   });
+  let subscribedSession: RpcSession | undefined;
   const followThread = (): Effect.Effect<
     void,
     never,
@@ -1721,8 +1724,16 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         const recheckDeletion = current.status === "deleted" && httpMisses === 0;
 
         const config = yield* Effect.option(session.initialConfig);
-        yield* Ref.set(awaitingCompletion, true);
-        yield* markSynchronizing;
+        // A live route handoff can keep applying updates from its last committed cursor.
+        const handedOff =
+          subscribedSession !== undefined &&
+          current.status === "live" &&
+          continuesSession(session, subscribedSession);
+        subscribedSession = session;
+        if (!handedOff) {
+          yield* Ref.set(awaitingCompletion, true);
+          yield* markSynchronizing;
+        }
         yield* Ref.set(resumingLive, false);
 
         // A server that pages snapshots sends the same bounded window over the

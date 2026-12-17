@@ -67,6 +67,7 @@ import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import type { ThreadListProvider } from "../../state/thread-list-environments";
 import type { ThreadMoveAvailability } from "./threadOrder";
 
+import { scopedProjectKey } from "../../lib/scopedEntities";
 import { relativeTime } from "../../lib/time";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import type { MessageResolver } from "../../i18n/messages";
@@ -681,6 +682,31 @@ export function buildThreadListRowItems(input: {
 
 const sortSettledThreadsReusingLast = createMemoizedSettledThreadSorter<EnvironmentThreadShell>();
 
+// The first active thread in send order determines a folder's position. Pinned
+// and Working rows must neither promote a folder nor create an empty one.
+function activeProjectFolders(
+  folders: ThreadListProjectFolders,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+): ThreadListProjectFolders {
+  type Group = ThreadListProjectFolders["groups"][number];
+  const byProject = new Map<string, Group>();
+  for (const group of folders.groups) {
+    for (const ref of group.memberProjectRefs) {
+      byProject.set(scopedProjectKey(ref.environmentId, ref.projectId), group);
+    }
+  }
+  const ordered = new Map<string, Group>();
+  for (const { environmentId, projectId } of threads) {
+    const projectKey = scopedProjectKey(environmentId, projectId);
+    const group = byProject.get(projectKey);
+    const key = group?.key ?? `project:${projectKey}`;
+    if (!ordered.has(key)) {
+      ordered.set(key, group ?? { key, memberProjectRefs: [{ environmentId, projectId }] });
+    }
+  }
+  return { ...folders, groups: [...ordered.values()] };
+}
+
 export function buildThreadListItems(input: {
   readonly pendingOrder?: PendingThreadOrder | null;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
@@ -698,7 +724,9 @@ export function buildThreadListItems(input: {
   readonly now: string;
   readonly workingShelfEnabled?: boolean;
   readonly workingShelfExpanded?: boolean;
-  readonly projectFolders?: ThreadListProjectFolders | null;
+  readonly projectFolders?:
+    | (ThreadListProjectFolders & { readonly mode: "active" | "boring" })
+    | null;
   readonly isWorking?: (thread: EnvironmentThreadShell) => boolean;
   readonly inboxReturnAt?: (thread: EnvironmentThreadShell) => number | undefined;
   readonly snoozedShelfExpanded?: boolean;
@@ -728,7 +756,8 @@ export function buildThreadListItems(input: {
     ? new Set(input.projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`))
     : null;
   const projectFolders = input.projectFolders ?? null;
-  const workingShelfEnabled = input.workingShelfEnabled === true && projectFolders === null;
+  const workingShelfEnabled =
+    input.workingShelfEnabled === true && projectFolders?.mode !== "boring";
   const partition = partitionThreadList({
     threads: input.threads,
     now,
@@ -864,7 +893,10 @@ export function buildThreadListItems(input: {
     projectFolders === null
       ? null
       : buildProjectFolderSections({
-          projectFolders,
+          projectFolders:
+            projectFolders.mode === "active"
+              ? activeProjectFolders(projectFolders, orderedActive)
+              : projectFolders,
           activeThreads: orderedActive,
           startIndex: items.length,
           selectedThreadKey,

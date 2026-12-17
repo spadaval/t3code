@@ -26,7 +26,7 @@ const presentationConfigAtom = Atom.family((environmentId: EnvironmentId) =>
 
 export const environmentPresentations = createEnvironmentPresentationAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
-  stateAtom: environmentCatalog.stateAtom,
+  stateAtom: environmentCatalog.presentedStateAtom,
   serverConfigValueAtom: presentationConfigAtom,
 });
 

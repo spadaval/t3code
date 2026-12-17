@@ -54,6 +54,8 @@ export function SettingsFollowUpRouteScreen() {
   const resizeImageAttachments = AsyncResult.isSuccess(preferencesResult)
     ? resizeImageAttachmentsFromPreferences(preferencesResult.value)
     : true;
+  const fireAndForget =
+    AsyncResult.isSuccess(preferencesResult) && preferencesResult.value.fireAndForget === true;
 
   const content = (
     <ScrollView
@@ -120,6 +122,18 @@ export function SettingsFollowUpRouteScreen() {
           }}
         />
       </SettingsSection>
+      {/* oxlint-disable t3code/no-untranslated-copy -- Fork-only English settings. */}
+      <SettingsSection title="After sending">
+        <SettingsSwitchRow
+          icon="paperplane"
+          label="Fire and forget"
+          subtitle="After a thread's first message sends, go back to the thread list. Off while the sidebar shows the list."
+          disabled={!preferencesReady}
+          value={fireAndForget}
+          onValueChange={(value) => void savePreferences({ fireAndForget: value })}
+        />
+      </SettingsSection>
+      {/* oxlint-enable t3code/no-untranslated-copy */}
     </ScrollView>
   );
 

@@ -71,6 +71,7 @@ import {
   useComposerDraft,
   useComposerDraftResetGeneration,
   waitForComposerContextImport,
+  markComposerDraftDictated,
 } from "../../state/use-composer-drafts";
 import { appAtomRegistry } from "../../state/atom-registry";
 import {
@@ -530,6 +531,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onChangeDraftMessage: (text, selection) => {
       setComposerDraftText(composerDraftKey, text);
       rememberComposerDraftSelection(composerDraftKey, text, selection);
+      markComposerDraftDictated(composerDraftKey);
     },
     onChangeSelection: composerMenu.onSelectionChange,
   });
