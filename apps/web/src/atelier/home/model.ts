@@ -103,24 +103,13 @@ export const sortItems = (items: ItemRow[]) =>
 export const statusWord = (status: Status, note?: string) =>
   [status.replaceAll("_", " "), note].filter(Boolean).join(", ");
 
-/** A thread's name: its title when T3 Code lists it, else the end of its identity (desk/src/components/Glance.tsx, who). */
-function who(agent: Agent | undefined, identity: string): string {
-  if (agent?.thread) return agent.thread.title;
-  const tail = identity.split(/%3A|:/).at(-1) ?? identity;
-  return `thread …${tail.slice(-6)}`;
-}
-
 /** Who holds an open item, as its row names it: its reviewer while in review, else its holder; nobody for a finished one. */
 export function holderLine(row: ItemRow, agents: Agent[]): string | null {
   if (row.status === "done" || row.status === "dropped") return null;
-  const name = (identity: string) =>
-    who(
-      agents.find((a) => a.identity === identity && a.thread) ??
-        agents.find((a) => a.identity === identity),
-      identity,
-    );
-  if (row.status === "in_review") return row.reviewer ? `review: ${name(row.reviewer)}` : null;
-  return row.holder ? name(row.holder) : null;
+  const review = row.status === "in_review";
+  const identity = review ? row.reviewer : row.holder;
+  const title = agents.find((a) => a.identity === identity && a.thread)?.thread?.title;
+  return title && review ? "Review · " + title : (title ?? null);
 }
 
 /** `blocked by atelier-x (building)`: the blockers an item still waits on, or null. */

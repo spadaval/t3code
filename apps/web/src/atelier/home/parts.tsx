@@ -17,8 +17,25 @@ export function Sections<T extends string>({
   select: (value: T) => void;
 }) {
   return (
-    <div className="overflow-x-auto py-1">
+    <div className="min-w-0 @min-[510px]:border-b @min-[510px]:border-border">
+      <select
+        aria-label={label}
+        className="w-full rounded-md border bg-background px-2 py-2 text-sm font-medium @min-[510px]:hidden"
+        value={value}
+        onChange={(e) => {
+          const option = options.find((v) => v === e.target.value);
+          if (option) select(option);
+        }}
+      >
+        {options.map((v) => (
+          <option key={v} value={v}>
+            {v}
+          </option>
+        ))}
+      </select>
       <ToggleGroup
+        className="hidden max-w-full flex-wrap gap-x-3 gap-y-0 @min-[510px]:flex"
+        variant="default"
         aria-label={label}
         value={[value]}
         onValueChange={([next]) => {
@@ -27,7 +44,11 @@ export function Sections<T extends string>({
         }}
       >
         {options.map((option) => (
-          <Toggle key={option} value={option}>
+          <Toggle
+            key={option}
+            value={option}
+            className="h-9 rounded-none border-x-0 border-t-0 border-b-2 border-transparent px-2 text-[13px] font-medium text-muted-foreground hover:bg-transparent hover:text-foreground data-pressed:border-b-primary data-pressed:bg-transparent data-pressed:text-foreground data-pressed:shadow-none"
+          >
             {option}
           </Toggle>
         ))}
@@ -48,16 +69,16 @@ export function Heading({
   action?: ReactNode;
 }) {
   return (
-    <div className="mb-1 flex min-h-7 items-center gap-2 px-2">
+    <div className="mb-1.5 flex min-h-7 items-center gap-2 px-2">
       <h2
-        className={`text-xs font-semibold ${warn ? "text-warning-foreground" : "text-foreground"}`}
+        className={`text-sm font-semibold tracking-tight ${warn ? "text-warning-foreground" : "text-foreground"}`}
       >
         {children}
       </h2>
       {count !== undefined && (
         <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
       )}
-      <span aria-hidden className="h-px min-w-2 flex-1 bg-border/70" />
+      <span aria-hidden className="min-w-2 flex-1" />
       {action}
     </div>
   );

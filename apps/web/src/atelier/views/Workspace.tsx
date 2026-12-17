@@ -57,7 +57,9 @@ export function Workspace({ page }: { page: DeskPage }) {
         ? "Needs you"
         : page.view === "project"
           ? page.repo
-          : page.id;
+          : page.view === "item"
+            ? "Work item"
+            : "Mission";
   return (
     <SidebarInset
       {...workspaceAreaProps("desk", 1)}
@@ -101,7 +103,9 @@ export function Workspace({ page }: { page: DeskPage }) {
             )}
             <WorkspaceBreadcrumbSeparator />
             <WorkspaceBreadcrumbItem current>
-              <span className="truncate">{current}</span>
+              <span className="truncate" title={"id" in page ? page.id : undefined}>
+                {current}
+              </span>
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
         </div>
@@ -177,7 +181,13 @@ export function Workspace({ page }: { page: DeskPage }) {
         ) : page.view === "inbox" ? (
           <NeedsYou desk={page.desk} />
         ) : (
-          repo && <ProjectPage key={JSON.stringify(page)} page={page} repo={repo} />
+          repo && (
+            <ProjectPage
+              key={JSON.stringify([repo.desk, repo.repo, page.view, "id" in page ? page.id : null])}
+              page={page}
+              repo={repo}
+            />
+          )
         )}
       </div>
     </SidebarInset>
@@ -192,10 +202,19 @@ function ProjectPage({
   repo: Repository;
 }) {
   const { openRecord, openMission, openThread } = useAtelier();
+  const router = useRouter();
+  const selectSection = (section: string) =>
+    void router.navigate({ to: "/desk", search: { ...page, section }, replace: true });
   const openItem = (id: string) => openRecord(repo.desk, repo.repo, id, "item");
   if (page.view === "project")
     return (
       <ProjectHome
+        focus={page.focus}
+        selectMission={(focus) =>
+          void router.navigate({ to: "/desk", search: { ...page, focus }, replace: true })
+        }
+        section={page.section}
+        selectSection={selectSection}
         desk={repo.desk}
         repo={repo.repo}
         openMission={(id) => openMission(repo.desk, repo.repo, id)}
@@ -205,6 +224,8 @@ function ProjectPage({
   if (page.view === "item") return <Item repo={repo} id={page.id} />;
   return (
     <MissionPage
+      section={page.section}
+      selectSection={selectSection}
       desk={repo.desk}
       repo={repo.repo}
       id={page.id}
@@ -250,6 +271,11 @@ function Overview() {
             </Heading>
             {summary.repositories.map((repo) => {
               const status = summary.inbox?.repos.find((r) => r.repo === repo.repo);
+              const count = status
+                ? status.threads.length +
+                  status.proposed.length +
+                  status.needs_human.reduce((sum, g) => sum + g.items.length, 0)
+                : 0;
               return (
                 <button
                   type="button"
@@ -259,8 +285,13 @@ function Overview() {
                 >
                   <FolderGit2 className="size-4 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate">{repo.repo}</span>
+                  {count > 0 && !status?.error && (
+                    <span className="text-xs text-warning-foreground">{count} waiting</span>
+                  )}
                   {status?.error && (
-                    <span className="text-xs text-warning-foreground">Unavailable</span>
+                    <span className="text-xs text-warning-foreground" title={status.error}>
+                      Unavailable
+                    </span>
                   )}
                   <ChevronRight className="size-4 text-muted-foreground" />
                 </button>

@@ -7,6 +7,7 @@ import type { ItemPage } from "~/atelier/desk-api/ItemPage";
 import type { MissionPage as MissionRead } from "~/atelier/desk-api/MissionPage";
 import type { ThreadInfo } from "~/atelier/desk-api/ThreadInfo";
 import { useDeskRead, useDeskReads, type DeskAnswer } from "../react/desk";
+import { Progress } from "../home/Progress";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
@@ -18,6 +19,8 @@ import * as m from "./model";
 
 export type MissionPageProps = {
   /** The Desk, as `desk.urls` names it, and the mission's repository and ID there. */
+  section?: string | undefined;
+  selectSection?(section: string): void;
   desk: string;
   repo: string;
   id: string;
@@ -43,6 +46,8 @@ function useNow(clock: () => number): number {
 const sections = ["Overview", "Work", "Conversations", "Documents", "Activity"] as const;
 
 export function MissionPage({
+  section,
+  selectSection,
   desk,
   repo,
   id,
@@ -52,11 +57,16 @@ export function MissionPage({
   now: clock = Date.now,
 }: MissionPageProps) {
   const now = useNow(clock);
-  const [view, setView] = useState<(typeof sections)[number]>("Overview");
+  const [localView, setLocalView] = useState<(typeof sections)[number]>("Overview");
+  const view = sections.find((option) => option === section) ?? localView;
+  const setView = selectSection ?? setLocalView;
   const overview = view === "Overview";
   const read = useDeskRead<MissionRead>(desk, m.paths.mission(repo, id));
   const mission = read.data;
-  const ids = mission && overview ? [id, ...mission.items.map((i) => i.id)] : [];
+  const ids =
+    mission && overview && ["done", "dropped"].includes(mission.mission.status)
+      ? [id, ...mission.items.map((i) => i.id)]
+      : [];
   const history = useDeskReads<HistoryResponse>(
     desk,
     ids.length ? [m.paths.history(repo, ids)] : [],
@@ -112,7 +122,7 @@ export function MissionPage({
       <div className="mx-auto flex max-w-5xl flex-col gap-4 px-6 py-5 text-sm @max-[560px]:px-3">
         <header className="flex min-w-0 flex-wrap items-center gap-3 px-2">
           <h1
-            className="min-w-[min(100%,16rem)] flex-1 text-lg font-semibold leading-snug [overflow-wrap:anywhere]"
+            className="min-w-[min(100%,24rem)] flex-1 text-xl font-semibold tracking-tight leading-snug [overflow-wrap:anywhere]"
             title={`${id}: ${title}`}
           >
             {title}
@@ -137,7 +147,7 @@ export function MissionPage({
               openUrl(`${desk}/r/${encodeURIComponent(repo)}/mission/${encodeURIComponent(id)}`)
             }
           >
-            <ExternalLink /> Open in browser
+            <ExternalLink /> {mission?.can_authorize ? "Approve in Desk" : "Open in browser"}
           </Button>
         </header>
         <Sections label="Mission views" options={sections} value={view} select={setView} />
@@ -168,7 +178,7 @@ export function MissionPage({
                 desk={desk}
                 repo={repo}
                 openItem={openItem}
-                stale={!!read.error}
+                stale={!!read.error || !!mission.fetched.error}
               />
             )}
             {view === "Conversations" && (
@@ -194,7 +204,10 @@ export function MissionPage({
                 ) : (
                   <Running
                     mission={mission}
-                    events={events}
+                    desk={desk}
+                    repo={repo}
+                    stale={!!read.error || !!mission.fetched.error}
+                    showWork={() => setView("Work")}
                     threads={threadReads}
                     now={now}
                     openItem={openItem}
@@ -221,21 +234,6 @@ function Note({ children }: { children: ReactNode }) {
   );
 }
 
-function Progress({ done, total, word }: { done: number; total: number; word: string }) {
-  return (
-    <span
-      className="h-1 w-full max-w-44 overflow-hidden rounded-full bg-secondary"
-      role="img"
-      aria-label={`${done} of ${total} ${word}`}
-    >
-      <span
-        className="block h-full rounded-full bg-success"
-        style={{ width: total ? `${(done / total) * 100}%` : 0 }}
-      />
-    </span>
-  );
-}
-
 /** A section folded to one line that opens in place. */
 function Fold({ name, label, children }: { name: string; label: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -255,14 +253,20 @@ function Fold({ name, label, children }: { name: string; label: ReactNode; child
 
 function Running({
   mission,
-  events,
+  desk,
+  repo,
+  stale,
+  showWork,
   threads,
   now,
   openItem,
   openThread,
 }: {
   mission: MissionRead;
-  events: HistoryEvent[];
+  desk: string;
+  repo: string;
+  stale: boolean;
+  showWork(): void;
   threads: Map<string, DeskAnswer<ThreadInfo>>;
   now: number;
   openItem(id: string): void;
@@ -282,11 +286,8 @@ function Running({
     : (mission.t3.error ?? "the Desk has not read T3 Code's threads");
   const workers = m.liveWorkers(mission, infos, now);
   const asks = m.asks(mission, workers);
-  const work = m.atWork(workers);
-  const sentence = m.summary(mission, workers);
-  const items = m.counted(mission);
-  const merged = m.doneItems(mission, events);
-  const notStarted = m.notStarted(mission);
+  const active = workers.filter((w) => !w.quiet && !w.waiting && !w.unknown);
+  const planNotes = m.planNotes(mission);
   const outcome = m.section(mission, "Outcome");
   const criteria = m.section(mission, "Success criteria");
   const state = m.pageState(mission);
@@ -294,89 +295,37 @@ function Running({
     target.kind === "item" ? openItem(target.id) : openThread(target.identity);
   return (
     <>
-      <div className="flex min-w-0 items-center gap-2.5 px-2 text-muted-foreground text-xs">
-        {state === "running" ? (
-          <Badge variant="success" data-state="running">
-            <span className="size-1.5 rounded-full bg-success" />
-            Running
-          </Badge>
-        ) : (
-          <Badge variant="info" data-state={state}>
-            {state === "proposed" ? "Proposed" : state === "stopping" ? "Stopping" : "Agreed"}
-          </Badge>
+      <div className="flex min-w-0 flex-col gap-5 pt-1">
+        {state !== "running" && (
+          <div className="px-2 text-sm font-medium">
+            {state === "stopping"
+              ? "Stop pending"
+              : state === "proposed"
+                ? "Plan awaiting review"
+                : "Plan agreed"}
+            {mission.stop_on && (
+              <span className="ml-2 text-xs text-muted-foreground">{mission.stop_on}</span>
+            )}
+          </div>
         )}
-        <Progress done={merged.length} total={items.length} word="done" />
-        <span className="shrink-0 tabular-nums">
-          {merged.length} of {items.length} done
-        </span>
-      </div>
-      {state === "proposed" && outcome && (
-        <div className="px-2 [overflow-wrap:anywhere]">
-          <Markdown text={outcome} />
-        </div>
-      )}
-      {state === "stopping" && (
-        <p className="px-2 text-xs text-warning-foreground">
-          Stop pending{mission.stop_on ? ` on ${mission.stop_on}` : ""}.
-        </p>
-      )}
-      {state !== "proposed" && (
-        <p className="max-w-[75ch] px-2 text-pretty text-sm leading-normal" data-summary="">
-          {sentence.work}{" "}
-          {t3Error ? null : (
-            <span className={sentence.needs ? "text-warning-foreground" : undefined}>
-              {sentence.warn}
-            </span>
-          )}
-        </p>
-      )}
-      {m.planNotes(mission).map((note) => (
-        <p
-          key={note}
-          className="max-w-[75ch] px-2 text-muted-foreground text-xs [overflow-wrap:anywhere]"
-          data-plan-change=""
-        >
-          {note}
-        </p>
-      ))}
-      {mission.plan_reviews.length > 0 && (
-        <Fold name="Plan reviews" label={mission.plan_reviews.length}>
-          {mission.plan_reviews.map((review) => (
-            <div key={review.name} className="mb-3 max-w-[75ch] text-xs [overflow-wrap:anywhere]">
-              <p className="font-medium">
-                Round {review.round} · {review.verdict ?? "No verdict"} · {review.name}
+        <Progress mission={mission} />
+        {t3Error && <Note>Conversation status unavailable · {t3Error}</Note>}
+        {!!failed.length && (
+          <details className="px-2 text-xs text-warning-foreground">
+            <summary className="cursor-pointer">
+              Could not refresh {failed.length} conversations
+            </summary>
+            {failed.map((message) => (
+              <p className="wrap-anywhere" key={message}>
+                {message}
               </p>
-              {review.findings.map((finding) => (
-                <details key={finding.name} className="mt-1 text-muted-foreground">
-                  <summary className="cursor-pointer">
-                    {finding.open && <span className="text-warning-foreground">Open · </span>}
-                    {finding.title}
-                  </summary>
-                  {finding.text && <Markdown text={finding.text} />}
-                  {finding.answer && (
-                    <p>
-                      {finding.answer.kind === "fixed"
-                        ? `Fixed in ${finding.answer.commit}`
-                        : `Declined · ${finding.answer.reason}`}
-                    </p>
-                  )}
-                </details>
-              ))}
-            </div>
-          ))}
-        </Fold>
-      )}
-      {t3Error ? (
-        <Note>{`T3 Code's threads could not be read, so threads waiting on you or gone quiet are not shown: ${t3Error}`}</Note>
-      ) : null}
-      {failed.length ? (
-        <Note>{`${failed.length === 1 ? "One thread" : `${failed.length} threads`} could not be read again; what is shown of ${failed.length === 1 ? "it" : "them"} is from the last read that answered: ${failed[0]}`}</Note>
-      ) : null}
-      <div className="mt-3 grid gap-5">
-        {asks.length ? (
+            ))}
+          </details>
+        )}
+        {!!asks.length && (
           <section data-section="needs-you">
             <Heading warn count={asks.length}>
-              Needs you
+              Needs attention
             </Heading>
             {asks.map((ask) => (
               <div
@@ -390,20 +339,14 @@ function Running({
                   <AlertTriangle className="size-3.5 text-warning-foreground" aria-hidden />
                 )}
                 <div className="min-w-0">
-                  <div className="max-w-[75ch] truncate font-medium" title={ask.title}>
+                  <div className="line-clamp-2 max-w-[75ch] font-medium" title={ask.title}>
                     {ask.title}
                   </div>
                   <div
-                    className="max-w-[75ch] truncate text-muted-foreground text-xs"
+                    className="line-clamp-2 max-w-[75ch] text-muted-foreground text-xs"
                     title={ask.line ?? ask.detail}
                   >
                     {ask.detail}
-                    {ask.line ? (
-                      <>
-                        {" "}
-                        Last: <span className="font-mono">{ask.line}</span>
-                      </>
-                    ) : null}
                   </div>
                 </div>
                 <Button
@@ -417,118 +360,105 @@ function Running({
               </div>
             ))}
           </section>
-        ) : null}
-        <section data-section="at-work">
-          <Heading count={`${work.length} ${work.length === 1 ? "thread" : "threads"}`}>
-            At work
-          </Heading>
-          {work.length === 0 ? (
-            <p className="px-2 text-muted-foreground text-xs">
-              No thread is at work on this mission
-              {asks.some((a) => a.target.kind === "thread") ? " but those above" : ""}.
-            </p>
-          ) : null}
-          {work.map((w) => (
-            <button
-              key={w.identity}
-              type="button"
-              data-row={`thread:${w.identity}`}
-              onClick={() => openThread(w.identity)}
-              title={`${m.roleWord(w.role)}: ${w.info?.title ?? w.identity}. Open the thread`}
-              className="grid h-7 w-full cursor-pointer grid-cols-[6px_minmax(0,14rem)_minmax(0,1fr)_auto] items-center gap-2.5 rounded-md px-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @max-[560px]:grid-cols-[6px_minmax(0,1fr)_auto]"
-            >
-              <span
-                className={`size-1.5 rounded-full ${w.unknown ? "bg-muted-foreground/50" : "bg-success"}`}
-                aria-hidden
-                data-unknown={w.unknown ? "" : undefined}
-              />
-              <span className="truncate">{m.workerTitle(w)}</span>
-              {w.unknown ? (
-                <span className="truncate text-muted-foreground text-xs @max-[560px]:hidden">
-                  Not read yet, so whether it is quiet is not known
-                </span>
-              ) : (
-                <span className="truncate font-mono text-muted-foreground text-xs @max-[560px]:hidden">
-                  {w.info?.last_line ?? w.info?.title ?? ""}
-                </span>
-              )}
-              <span className="text-muted-foreground text-xs tabular-nums">
-                {m.running(w, now) ?? ""}
-              </span>
-            </button>
-          ))}
-        </section>
-      </div>
-      <div className="mt-4">
-        <Fold name="Not started" label={notStarted.label}>
-          <ItemList
-            rows={notStarted.rows.map((row) => ({ row, note: m.startNote(row) }))}
-            openItem={openItem}
-          />
-        </Fold>
-        <Fold name="Done" label={merged.length}>
-          <ItemList
-            rows={merged.map((row) => ({ row, note: m.endNote(row, events, now) }))}
-            openItem={openItem}
-          />
-          {merged.length ? (
-            <p className="mt-1 text-muted-foreground text-xs">
-              Merge times are read from commit subjects, so they are approximate.
-            </p>
-          ) : null}
-        </Fold>
-        <Fold name="Outcome and success criteria" label="">
-          <div className="flex flex-col gap-3">
-            {outcome ? (
-              <Markdown text={outcome} />
-            ) : (
-              <p className="text-muted-foreground text-xs">The mission's record has no Outcome.</p>
-            )}
-            {criteria ? (
-              <>
-                <h3 className="font-medium text-muted-foreground text-xs">Success criteria</h3>
-                <Markdown text={criteria} />
-              </>
-            ) : null}
+        )}
+        {state === "proposed" && outcome && (
+          <div className="px-2">
+            <Markdown text={outcome} />
           </div>
-        </Fold>
+        )}
+        {planNotes.length > 0 && (
+          <section>
+            <Heading>Plan status</Heading>
+            {planNotes.map((note) => (
+              <p key={note} className="max-w-[70ch] px-2 text-sm wrap-anywhere">
+                {note}
+              </p>
+            ))}
+          </section>
+        )}
+        <div className="grid min-w-0 gap-6 @min-[780px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+          <div className="flex min-w-0 flex-col gap-5">
+            <Work
+              mission={mission}
+              desk={desk}
+              repo={repo}
+              openItem={openItem}
+              stale={stale}
+              preview
+              showAll={showWork}
+            />
+          </div>
+          <aside className="flex min-w-0 flex-col gap-4">
+            {active.length > 0 && (
+              <section>
+                <Heading count={active.length}>Working now</Heading>
+                {active.map((w) => (
+                  <button
+                    type="button"
+                    key={w.identity}
+                    title={w.info?.last_line ?? w.identity}
+                    onClick={() => openThread(w.identity)}
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  >
+                    <span className="size-1.5 shrink-0 rounded-full bg-success" />
+                    <span className="min-w-0 flex-1 truncate">
+                      {w.info?.title || m.workerTitle(w)}
+                    </span>
+                    <span className="text-xs text-muted-foreground">{m.running(w, now)}</span>
+                  </button>
+                ))}
+              </section>
+            )}
+            {state !== "proposed" && outcome && (
+              <Fold name="Outcome" label="">
+                <Markdown text={outcome} />
+              </Fold>
+            )}
+            {criteria && (
+              <Fold name="Success criteria" label="">
+                <Markdown text={criteria} />
+              </Fold>
+            )}
+            {mission.plan_reviews.length > 0 && (
+              <Fold name="Plan reviews" label={mission.plan_reviews.length}>
+                {mission.plan_reviews.map((review) => (
+                  <div
+                    key={review.name}
+                    className="mb-3 max-w-[75ch] text-xs [overflow-wrap:anywhere]"
+                  >
+                    <p className="font-medium">
+                      Round {review.round} · {review.verdict ?? "No verdict"} · {review.name}
+                    </p>
+                    {review.findings.map((finding) => (
+                      <details key={finding.name} className="mt-1 text-muted-foreground">
+                        <summary className="cursor-pointer">
+                          {finding.open && <span className="text-warning-foreground">Open · </span>}
+                          {finding.title}
+                        </summary>
+                        {finding.text && <Markdown text={finding.text} />}
+                        {finding.answer && (
+                          <p>
+                            {finding.answer.kind === "fixed"
+                              ? `Fixed in ${finding.answer.commit}`
+                              : `Declined · ${finding.answer.reason}`}
+                          </p>
+                        )}
+                      </details>
+                    ))}
+                  </div>
+                ))}
+              </Fold>
+            )}
+          </aside>
+        </div>
       </div>
     </>
   );
 }
 
-function ItemList({
-  rows,
-  openItem,
-}: {
-  rows: { row: { id: string; title: string }; note: string }[];
-  openItem(id: string): void;
-}) {
-  if (!rows.length) return <p className="text-muted-foreground text-xs">None.</p>;
-  return (
-    <div className="flex max-w-[75ch] flex-col">
-      {rows.map(({ row, note }) => (
-        <button
-          key={row.id}
-          type="button"
-          data-row={`item:${row.id}`}
-          onClick={() => openItem(row.id)}
-          title={`${row.id}: open its page`}
-          className="grid h-7 cursor-pointer grid-cols-[minmax(0,1fr)_fit-content(60%)] items-center gap-2.5 rounded-md px-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        >
-          <span className="truncate">{row.title}</span>
-          <span className="truncate text-muted-foreground text-xs" title={note}>
-            {note}
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
 const stageClass: Record<m.Stage, string> = {
   building: "bg-info",
-  review: "bg-violet-500",
+  review: "bg-primary",
   conditional: "bg-warning",
   merging: "bg-success",
 };
@@ -588,10 +518,10 @@ function Retro({
         {result ? (
           <Markdown text={result} />
         ) : (
-          <p className="text-muted-foreground text-xs">The mission's record has no Result.</p>
+          <p className="text-muted-foreground text-xs">No result recorded.</p>
         )}
       </div>
-      <Heading>Where the time went</Heading>
+      <Heading>Timeline</Heading>
       <section className="px-2" data-section="lanes">
         {drawn.lanes.length === 0 ? (
           <p className="text-muted-foreground text-xs">It had no items.</p>

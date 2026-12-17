@@ -38,7 +38,7 @@ export function Heading({
 export const dotClass: Record<string, string> = {
   open: "bg-muted-foreground",
   building: "bg-info",
-  in_review: "bg-violet-500",
+  in_review: "bg-warning",
   changes_requested: "bg-warning",
   approved: "bg-success",
   done: "bg-success/50",
@@ -67,7 +67,7 @@ export function MissionGlyph({ tone }: { tone: "you" | "run" | "done" | "plain" 
   return <Target className={`size-3.5 shrink-0 ${color}`} aria-hidden />;
 }
 
-/** One record as a row that opens it: glyph, ID, title, and a short note on the right. */
+/** One record as a row that opens it: glyph, title and short note, with its ID in the tooltip. */
 export function Row({
   id,
   row,
@@ -91,12 +91,13 @@ export function Row({
       data-row={row}
       onClick={onClick}
       title={`${id}: ${title}`}
-      className={`grid h-7 w-full cursor-pointer grid-cols-[14px_auto_minmax(0,1fr)_auto] items-center gap-2 rounded-md px-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${dim ? "opacity-70" : ""}`}
+      className={`grid min-h-8 w-full cursor-pointer grid-cols-[14px_minmax(0,1fr)_auto] py-1.5 items-center gap-2 rounded-md px-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${dim ? "opacity-70" : ""}`}
     >
       {glyph}
-      <span className="font-mono text-muted-foreground text-xs">{id}</span>
-      <span className="truncate">{title}</span>
-      <span className="flex items-center gap-1.5 text-muted-foreground text-xs">{note}</span>
+      <span className="line-clamp-2 leading-snug wrap-anywhere">{title}</span>
+      <span className="flex max-w-28 items-center gap-1.5 truncate text-muted-foreground text-xs">
+        {note}
+      </span>
     </button>
   );
 }

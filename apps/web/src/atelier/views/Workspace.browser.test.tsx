@@ -163,6 +163,7 @@ it("keeps the originating Desk when two inboxes name the same project and missio
     </SidebarProvider>,
   );
   expect(screen.container.textContent).not.toContain("one.test");
+  await screen.getByText(/Recent plans/).click();
   await screen.getByRole("button", { name: /Plan on https:\/\/two.test/ }).click();
   expect(openMission).toHaveBeenCalledExactlyOnceWith("https://two.test", "app", "app-1");
 });

@@ -16,8 +16,9 @@ export function NeedsYou({ desk }: { desk: string | undefined }) {
             return (
               <section key={origin} className="flex flex-col gap-4">
                 <div className="flex items-center justify-between gap-2 px-2 text-xs text-muted-foreground">
-                  <span className="truncate">
-                    {origin} · Checked {summary.checked.toLocaleTimeString()}
+                  <span className="truncate" title={origin}>
+                    {summaries.length > 1 && origin + " · "}Checked{" "}
+                    {summary.checked.toLocaleTimeString()}
                   </span>
                   <button
                     type="button"
@@ -50,7 +51,7 @@ export function NeedsYou({ desk }: { desk: string | undefined }) {
                         >
                           <FileText className="size-4 shrink-0 text-muted-foreground" />
                           <span className="flex-1">{m.title}</span>
-                          <span className="text-xs text-muted-foreground">Proposed plan</span>
+                          <span className="text-xs text-muted-foreground">Review plan</span>
                         </button>
                       ))}
                       {group.needs_human.map((g) => (
@@ -85,8 +86,8 @@ export function NeedsYou({ desk }: { desk: string | undefined }) {
                                     </span>
                                   ))}
                               </span>
-                              <span className="font-mono text-xs text-muted-foreground">
-                                {item.id}
+                              <span title={item.id} className="text-xs text-muted-foreground">
+                                Decide
                               </span>
                             </button>
                           ))}
@@ -100,16 +101,18 @@ export function NeedsYou({ desk }: { desk: string | undefined }) {
                           onClick={() => openThread(t.id)}
                         >
                           <MessageSquare className="size-4 shrink-0 text-warning-foreground" />
-                          <span className="flex-1">{t.title || t.id}</span>
-                          <span className="text-xs text-muted-foreground">Thread waiting</span>
+                          <span className="flex-1">{t.title || "Untitled conversation"}</span>
+                          <span className="text-xs text-muted-foreground">Reply</span>
                         </button>
                       ))}
                     </section>
                   );
                 })}
                 {!!inbox?.news.length && (
-                  <section>
-                    <Heading>Recent plans</Heading>
+                  <details className="border-t pt-3">
+                    <summary className="cursor-pointer px-2 text-muted-foreground">
+                      Recent plans ({inbox.news.length})
+                    </summary>
                     {inbox.news.map((n) => (
                       <button
                         type="button"
@@ -123,7 +126,7 @@ export function NeedsYou({ desk }: { desk: string | undefined }) {
                         </span>
                       </button>
                     ))}
-                  </section>
+                  </details>
                 )}
               </section>
             );

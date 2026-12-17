@@ -2,11 +2,11 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 // Leave failed sections out of the project summary and name each failed read.
 import { Target } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Agent } from "~/atelier/desk-api/Agent";
+
 import type { InboxResponse } from "~/atelier/desk-api/InboxResponse";
 import type { MissionsResponse } from "~/atelier/desk-api/MissionsResponse";
 import type { MotionResponse } from "~/atelier/desk-api/MotionResponse";
-import type { ThreadInfo } from "~/atelier/desk-api/ThreadInfo";
+
 import type { RequestError } from "../api";
 import { useDeskReads } from "../react/desk";
 import { Badge } from "~/components/ui/badge";
@@ -39,23 +39,6 @@ export function ProjectGlance({
   const moving = motionRead?.data?.repos.find((r) => r.repo === repo);
   const waiting = inboxRead?.data?.repos.find((r) => r.repo === repo);
   const moved = moving?.items ?? [];
-  // The holders T3 Code does not list as live, named by their title where T3 Code still knows them.
-  const unlisted = [
-    ...new Set(
-      moved
-        .flatMap((i) => [i.holder, i.reviewer])
-        .filter((a): a is Agent => !!a && !a.thread)
-        .map((a) => a.identity),
-    ),
-  ];
-  const infos = useDeskReads<ThreadInfo>(desk, unlisted.map(m.paths.thread), READ_MS);
-  const name = (agent: Agent | null) =>
-    agent
-      ? (agent.thread?.title ??
-        infos.get(m.paths.thread(agent.identity))?.data?.title ??
-        m.shortName(agent.identity))
-      : "nobody";
-
   if ((missionsRead?.error as RequestError | undefined)?.status === 404)
     return (
       <p className="text-muted-foreground text-xs">
@@ -68,13 +51,6 @@ export function ProjectGlance({
     ["the missions", m.paths.missions(repo), missionsRead],
     ["what is in motion", m.paths.motion(), motionRead],
     ["the inbox", m.paths.inbox(), inboxRead],
-    // A holder's title: a thread T3 Code does not know (404) keeps its short name and is not a failure.
-    ...unlisted.flatMap((identity) => {
-      const read = infos.get(m.paths.thread(identity));
-      return read?.error && (read.error as RequestError).status !== 404
-        ? [[`the title of ${m.shortName(identity)}`, m.paths.thread(identity), read] as const]
-        : [];
-    }),
   ];
 
   // The repository's own failures inside reads that answered: its lists are empty, not known to be.
@@ -108,7 +84,7 @@ export function ProjectGlance({
         </p>
       ))}
       {inboxRead.data && waits > 0 ? (
-        <Block name="waiting" title="Waiting on you" count={waits} warn>
+        <Block name="waiting" title="Needs you" count={waits} warn>
           {plans.map((mission) => (
             <Row
               key={mission.id}
@@ -121,7 +97,7 @@ export function ProjectGlance({
                   aria-hidden
                 />
               }
-              note={<Badge variant="warning">Plan proposed</Badge>}
+              note={<Badge variant="warning">Review plan</Badge>}
               onClick={() => actions.openMission(repo, mission.id, true)}
             />
           ))}
@@ -137,7 +113,7 @@ export function ProjectGlance({
                   aria-hidden
                 />
               }
-              note={<span>{t.holds.map((h) => h.id).join(", ")}</span>}
+              note={<span>Reply</span>}
               onClick={() => actions.openThread(t.id)}
             />
           ))}
@@ -156,9 +132,6 @@ export function ProjectGlance({
       ) : null}
       {missionsRead.data ? (
         <Block name="missions" title="Missions" count={active.length}>
-          {active.length === 0 ? (
-            <p className="px-1.5 text-muted-foreground text-xs">No mission is agreed and open.</p>
-          ) : null}
           {active.map((mission) => (
             <Row
               key={mission.id}
@@ -183,12 +156,8 @@ export function ProjectGlance({
       ) : null}
       {motionRead.data && !moving?.error ? (
         <>
-          <Block name="motion" title="In motion" count={moved.length}>
-            {moved.length === 0 ? (
-              <p className="px-1.5 text-muted-foreground text-xs">Nothing is started.</p>
-            ) : null}
+          <Block name="motion" title="In progress" count={moved.length}>
             {moved.map((item) => {
-              const reviewing = item.status === "in_review" && item.reviewer;
               return (
                 <Row
                   key={item.id}
@@ -197,10 +166,8 @@ export function ProjectGlance({
                   title={item.title}
                   glyph={<StatusDot status={item.status} />}
                   note={
-                    <span className="max-w-40 truncate">
-                      {reviewing
-                        ? `Reviewed by ${name(item.reviewer)}`
-                        : `${m.statusName(item.status, item.approval_note)}, ${name(item.holder)}`}
+                    <span className="truncate">
+                      {m.statusName(item.status, item.approval_note)}
                     </span>
                   }
                   onClick={() => actions.openItem(repo, item.id)}
@@ -208,10 +175,7 @@ export function ProjectGlance({
               );
             })}
           </Block>
-          <Block name="next" title="Next up" count={startable.length}>
-            {startable.length === 0 ? (
-              <p className="px-1.5 text-muted-foreground text-xs">Nothing can start now.</p>
-            ) : null}
+          <Block name="next" title="Ready to start" count={startable.length}>
             {startable.map((row) => (
               <Row
                 key={row.id}
@@ -226,6 +190,14 @@ export function ProjectGlance({
           </Block>
         </>
       ) : null}
+      {!failed.some(([, , read]) => read.error) &&
+        !unreadable.length &&
+        !waits &&
+        !active.length &&
+        !moved.length &&
+        !startable.length && (
+          <p className="px-1.5 text-xs text-muted-foreground">No current work in {repo}.</p>
+        )}
       <p className="mt-3 text-muted-foreground text-xs">
         {fetched ? `${repo}, fetched ${fetched === "now" ? "just now" : `${fetched} ago`}` : repo}
       </p>
@@ -246,6 +218,7 @@ function Block({
   warn?: boolean;
   children: ReactNode;
 }) {
+  if (!count) return null;
   return (
     <section data-section={name}>
       <Heading warn={warn} count={count}>

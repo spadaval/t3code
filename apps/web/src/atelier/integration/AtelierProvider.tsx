@@ -133,7 +133,7 @@ export function AtelierProvider({ children }: { children: ReactNode }) {
           description:
             "Your draft was left intact. Choose " +
             id +
-            " under Next up to add the start instructions.",
+            " under Ready to start to add the start instructions.",
         });
       }
     } catch (e) {
@@ -157,7 +157,8 @@ export function AtelierProvider({ children }: { children: ReactNode }) {
     openOverview: () => show({ view: "overview" }),
     openInbox: (desk) => show(desk ? { view: "inbox", desk } : { view: "inbox" }),
     openHome: ({ desk, repo }) => show({ view: "project", desk, repo }),
-    openMission: (desk, repo, id) => show({ view: "mission", desk, repo, id }),
+    openMission: (desk, repo, id, section) =>
+      show({ view: "mission", desk, repo, id, ...(section ? { section } : {}) }),
     openRecord: (desk, repo, id, kind) => show({ view: kind, desk, repo, id }),
     newConversation: (repo) => void draft(repo),
     startWork: (repo, id) => void draft(repo, id),

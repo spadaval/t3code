@@ -90,7 +90,7 @@ it("saves settings, reports partial results and keeps project links available", 
   ]);
 });
 
-it("shows the missing holder in a toast from In motion without changing the draft", async () => {
+it("shows the missing holder in a toast from In progress without changing the draft", async () => {
   using _cleanup = cleanUp();
   localStorage.setItem(preferenceKey, JSON.stringify({ urls: ["https://desk.test"] }));
   vi.stubGlobal("fetch", async (url: string) => {
@@ -116,7 +116,7 @@ it("shows the missing holder in a toast from In motion without changing the draf
       </AtelierProvider>
     </ToastProvider>,
   );
-  await screen.getByRole("button", { name: /In motion 1/ }).click();
+  await screen.getByRole("button", { name: /In progress 1/ }).click();
   await page.getByRole("button", { name: /Active work/ }).click();
   await expect.element(page.getByText("Could not open thread absent-42")).toBeVisible();
   await expect.element(page.getByText("Connect its environment and try again.")).toBeVisible();

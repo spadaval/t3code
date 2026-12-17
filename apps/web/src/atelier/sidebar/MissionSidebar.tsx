@@ -2,6 +2,8 @@ import { useLocation } from "@tanstack/react-router";
 import {
   ChevronDown,
   FolderGit2,
+  Ellipsis,
+  ListChecks,
   Inbox,
   MessageSquare,
   PanelsTopLeft,
@@ -14,7 +16,8 @@ import { useAtelier, type Repository } from "../context";
 import type { SideMission } from "../desk-api/SideMission";
 import type { SideThread } from "../desk-api/SideThread";
 import { deskSearch } from "../views/pages";
-import { shortName } from "../thread/model";
+import { Menu, MenuTrigger, MenuPopup, MenuCheckboxItem } from "~/components/ui/menu";
+import { roleWord } from "../mission/model";
 import { currentItems } from "./model";
 import type { MissionProject } from "./useMissionSidebar";
 
@@ -90,7 +93,9 @@ function RoleThread({
   thread,
   titles,
   parent,
+  index,
 }: {
+  index?: number;
   thread: SideThread;
   titles: Titles;
   parent: string;
@@ -98,19 +103,30 @@ function RoleThread({
   const { openThread } = useAtelier();
   const navigate = useSidebarNavigation();
   const { identity, role } = thread;
-  const name = titles.get(identity) || shortName(identity);
+  const name = titles.get(identity);
+  const label =
+    role === "lead"
+      ? "Talk to lead"
+      : role === "implementer"
+        ? "Implementation"
+        : role === "reviewer"
+          ? "Review"
+          : roleWord(role);
   return (
     <button
       type="button"
       className={cn(row, muted)}
-      title={role + " · " + name + " · " + identity}
+      title={[roleWord(role), name, identity].filter(Boolean).join(" · ")}
       data-sidebar-row={parent + ":" + role + ":" + identity}
       data-sidebar-parent={parent}
       onClick={() => navigate(() => openThread(identity))}
     >
       <MessageSquare size={12} className="shrink-0" />
-      <span className="capitalize">{role}</span>
-      <span className="truncate text-sidebar-foreground">{name}</span>
+      <span className="shrink-0">
+        {label}
+        {!name && index ? " " + index : ""}
+      </span>
+      {name && role !== "lead" && <span className="truncate text-sidebar-foreground">{name}</span>}
     </button>
   );
 }
@@ -134,13 +150,19 @@ function Mission({
   const selected =
     page && "id" in page && page.desk === repo.desk && page.repo === repo.repo ? page.id : null;
   const [expanded, setExpanded] = useState(initiallyOpen);
-  const [allItems, setAllItems] = useState(false);
   const [allRoles, setAllRoles] = useState(false);
   const id = parent + ":" + mission.id;
   const current = currentItems(mission.items).slice(0, 3);
   const lead = mission.threads.find((t) => t.role === "lead");
-  const others = mission.threads.filter((t) => t !== lead);
-  const progress = mission.done + "/" + mission.total;
+  const others = [
+    ...new Map(
+      [...mission.threads, ...mission.items.flatMap((item) => item.threads)]
+        .filter((t) => t.identity !== lead?.identity)
+        .map((t) => [t.identity, t]),
+    ).values(),
+  ];
+  const total = mission.total - mission.items.filter((item) => item.status === "dropped").length;
+  const progress = mission.done + " of " + total + " done";
   return (
     <div>
       <div className="flex items-start">
@@ -167,11 +189,13 @@ function Mission({
           <span className="line-clamp-2 text-[13px] font-medium leading-[18px]">
             {mission.title}
           </span>
-          <span className={cn("flex items-center gap-2 text-2xs tabular-nums", muted)}>
-            <span className="h-1 w-12 shrink-0 overflow-hidden rounded-full bg-sidebar-border">
+          <span
+            className={cn("flex items-center gap-1.5 text-[11px] tabular-nums flex-wrap", muted)}
+          >
+            <span className="h-1 w-10 shrink-0 overflow-hidden rounded-full bg-sidebar-border">
               <span
-                className="block h-full rounded-full bg-info"
-                style={{ width: (mission.total ? (100 * mission.done) / mission.total : 0) + "%" }}
+                className="block h-full rounded-full bg-success"
+                style={{ width: (total ? (100 * mission.done) / total : 0) + "%" }}
               />
             </span>
             {progress}
@@ -184,9 +208,9 @@ function Mission({
         </button>
       </div>
       {expanded && (
-        <div className="ml-2.5 border-l border-sidebar-border pl-2">
+        <div className="ml-2.5 mb-1 border-l border-sidebar-border pl-2">
           {lead && <RoleThread thread={lead} titles={titles} parent={id} />}
-          {(allItems ? mission.items : current).map((item) => {
+          {current.map((item) => {
             const itemId = id + ":" + item.id;
             return (
               <div key={item.id}>
@@ -209,19 +233,9 @@ function Mission({
                           : "bg-sidebar-muted-foreground/60",
                     )}
                   />
-                  <span className="truncate">{item.title}</span>
+                  <span className="line-clamp-2 py-1">{item.title}</span>
                   <span className="sr-only">{item.status.replaceAll("_", " ")}</span>
                 </button>
-                <div className="ml-3">
-                  {item.threads.map((thread) => (
-                    <RoleThread
-                      key={thread.role + thread.identity}
-                      thread={thread}
-                      titles={titles}
-                      parent={itemId}
-                    />
-                  ))}
-                </div>
               </div>
             );
           })}
@@ -229,13 +243,11 @@ function Mission({
             <button
               type="button"
               className={cn(row, muted)}
-              aria-expanded={allItems}
               data-sidebar-row={id + ":items"}
               data-sidebar-parent={id}
-              onClick={() => setAllItems(!allItems)}
+              onClick={() => navigate(() => openMission(repo.desk, repo.repo, mission.id, "Work"))}
             >
-              <ChevronDown size={12} className={cn(!allItems && "-rotate-90")} />
-              {allItems ? "Show current work" : "All items (" + mission.items.length + ")"}
+              <ListChecks size={13} /> View work list
             </button>
           )}
           {others.length > 0 && (
@@ -248,18 +260,34 @@ function Mission({
               onClick={() => setAllRoles(!allRoles)}
             >
               <ChevronDown size={12} className={cn(!allRoles && "-rotate-90")} />
-              {lead ? "More role threads" : "Role threads"} ({others.length})
+              Conversations ({others.length})
             </button>
           )}
           {allRoles &&
-            others.map((thread) => (
-              <RoleThread
-                key={thread.role + thread.identity}
-                thread={thread}
-                titles={titles}
-                parent={id + ":roles"}
-              />
-            ))}
+            others
+              .slice(0, 4)
+              .map((thread, i) => (
+                <RoleThread
+                  key={thread.role + thread.identity}
+                  thread={thread}
+                  titles={titles}
+                  parent={id + ":roles"}
+                  index={i + 1}
+                />
+              ))}
+          {allRoles && others.length > 4 && (
+            <button
+              type="button"
+              className={cn(row, muted)}
+              data-sidebar-row={id + ":more"}
+              data-sidebar-parent={id + ":roles"}
+              onClick={() =>
+                navigate(() => openMission(repo.desk, repo.repo, mission.id, "Conversations"))
+              }
+            >
+              Browse conversations
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -300,16 +328,27 @@ export function MissionSidebar({
           <span className="truncate">{folderRow ? "Desk" : group.displayName}</span>
           {!folderRow && <span className={cn("text-2xs font-normal", muted)}>Desk</span>}
         </button>
-        <button
-          type="button"
-          className={cn(button, "h-7 shrink-0 px-1.5 text-xs", muted)}
-          data-sidebar-row={id + ":mode"}
-          data-sidebar-parent={id}
-          title={(showThreads ? "Show missions in " : "Show all threads in ") + group.displayName}
-          onClick={toggle}
-        >
-          {showThreads ? "Show missions" : "All threads"}
-        </button>
+        <Menu>
+          <MenuTrigger
+            className={cn(button, "size-7 shrink-0 justify-center", muted)}
+            aria-label={"Desk options for " + group.displayName}
+            title="Desk options"
+            data-sidebar-row={id + ":mode"}
+            data-sidebar-parent={id}
+          >
+            <Ellipsis size={16} />
+          </MenuTrigger>
+          <MenuPopup align="end" width="content">
+            <MenuCheckboxItem
+              checked={!showThreads}
+              onCheckedChange={toggle}
+              closeOnClick
+              variant="switch"
+            >
+              Group conversations by mission
+            </MenuCheckboxItem>
+          </MenuPopup>
+        </Menu>
       </div>
       {!showThreads && (
         <div className="ml-1.5">
@@ -318,10 +357,8 @@ export function MissionSidebar({
               <summary className="cursor-pointer">Missions unavailable · showing threads</summary>
               <p className="my-1 break-words">{error}</p>
             </details>
-          ) : loading || !missions.length ? (
-            <p className={cn("px-2 py-1 text-xs", muted)}>
-              {loading ? "Loading missions…" : "No open missions"}
-            </p>
+          ) : loading ? (
+            <p className={cn("px-2 py-1 text-xs", muted)}>Loading missions…</p>
           ) : (
             missions.map((mission, i) => (
               <Mission

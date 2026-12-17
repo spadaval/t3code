@@ -1,6 +1,3 @@
-// What the mission page shows, worked out from the Desk's reads with no React: the running page's
-// sentence, what needs the human, the threads at work and the folded lists; the done page's lanes
-// and merged items.
 import type { Agent } from "~/atelier/desk-api/Agent";
 import type { HistoryEvent } from "~/atelier/desk-api/HistoryEvent";
 import type { ItemPage } from "~/atelier/desk-api/ItemPage";
@@ -54,18 +51,7 @@ const waitsOnYou = (i: ItemRow) => i.waits_on_human;
 const otherDecisions = (i: ItemRow) =>
   i.decisions.filter((d) => d.by === "human" && d.kind !== "needs-human label");
 /** Whether an item is under *Needs you*. */
-const asksYou = (i: ItemRow) => waitsOnYou(i) || otherDecisions(i).length > 0;
-
-/** A done item's note: merged and when, only where its own merge is established; closed, carried, or plain done otherwise. */
-export function endNote(row: ItemRow, events: HistoryEvent[], now: number): string {
-  if (row.ended?.how === "merged") {
-    const at = mergedAt(events, row.id);
-    return at ? `merged ${ago(at, now)}` : "merged";
-  }
-  if (row.ended?.how === "closed") return "closed";
-  if (row.ended?.how === "carried") return `carried by ${row.ended.branch}`;
-  return "done";
-}
+export const asksYou = (i: ItemRow) => waitsOnYou(i) || otherDecisions(i).length > 0;
 
 /** The mission's items that count: every one not dropped. */
 export const counted = (page: MissionPage) => page.items.filter((i) => i.status !== "dropped");
@@ -92,7 +78,11 @@ export type Worker = {
  * once, so a thread in two roles is one row.
  */
 export function listedIdentities(page: MissionPage): string[] {
-  return [...new Set(page.threads.filter((a) => a.thread).map((a) => a.identity))];
+  return [
+    ...new Set(
+      page.threads.filter((a) => a.thread && !ENDED.has(a.thread.status)).map((a) => a.identity),
+    ),
+  ];
 }
 
 /**
@@ -176,7 +166,7 @@ export function asks(page: MissionPage, workers: Worker[]): Ask[] {
     if (!asksYou(item)) continue;
     const behind = page.items.filter((i) => i.waiting_on.includes(item.id)).length;
     const why = waitsOnYou(item)
-      ? `${item.id} is labelled needs-human.`
+      ? "Decision needed"
       : otherDecisions(item)
           .map((d) => `${capital(d.message)}.`)
           .join(" ");
@@ -203,7 +193,7 @@ export function asks(page: MissionPage, workers: Worker[]): Ask[] {
       title: workerTitle(w),
       detail,
       line: w.info?.last_line ?? null,
-      button: `Open ${role.toLowerCase()}`,
+      button: w.waiting ? "Reply" : "Open chat",
       target: { kind: "thread", identity: w.identity },
     });
   }
@@ -220,60 +210,6 @@ function list(parts: string[]): string {
   return parts.length <= 1
     ? (parts[0] ?? "")
     : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
-}
-
-/**
- * The page's one sentence: how many items are being built, in review and merging; then what waits
- * on the human and how many threads are quiet, or that nothing needs them. `warn` is the second
- * part, drawn in the warning colour when something needs the human.
- */
-export function summary(
-  page: MissionPage,
-  workers: Worker[],
-): { work: string; warn: string; needs: boolean } {
-  const items = counted(page);
-  const of = (...statuses: string[]) => items.filter((i) => statuses.includes(i.status)).length;
-  const building = of("building", "changes_requested");
-  const review = of("in_review");
-  const conditional = items.filter((i) => i.status === "approved" && i.approval_note).length;
-  const merging = of("approved") - conditional;
-  const work: string[] = [];
-  // The first part names the items; the rest say only how many: "three items are being built and one is merging".
-  const part = (n: number, what: string) =>
-    work.push(`${work.length ? count(n, "is", "are") : count(n, "item is", "items are")} ${what}`);
-  if (building) part(building, "being built");
-  if (review) part(review, "in review");
-  if (conditional) part(conditional, "approved with open conditions");
-  if (merging) part(merging, "merging");
-  const workText = work.length
-    ? `${capital(list(work))}.`
-    : "No item is being built, reviewed or merged.";
-  const waitingItems = items.filter(asksYou).length;
-  const waitingThreads = workers.filter((w) => w.waiting).length;
-  const quiet = workers.filter((w) => w.quiet && !w.waiting);
-  const warn: string[] = [];
-  if (waitingItems || waitingThreads) {
-    const who = list([
-      ...(waitingItems ? [count(waitingItems, "item", "items")] : []),
-      ...(waitingThreads ? [count(waitingThreads, "thread", "threads")] : []),
-    ]);
-    warn.push(`${who} ${waitingItems + waitingThreads === 1 ? "waits" : "wait"} on you`);
-  }
-  if (quiet.length) {
-    const longest = Math.max(...quiet.map((w) => w.changedMs ?? 0));
-    warn.push(
-      quiet.length === 1
-        ? `one thread has been quiet for ${span(longest)}`
-        : `${count(quiet.length, "thread", "threads")} have been quiet, the longest for ${span(longest)}`,
-    );
-  }
-  // A thread not read cannot be said to need nothing: the sentence says so instead.
-  const unknown = workers.filter((w) => w.unknown && !w.waiting).length;
-  if (unknown)
-    warn.push(`whether ${count(unknown, "thread needs", "threads need")} you is not known yet`);
-  return warn.length
-    ? { work: workText, warn: `${capital(list(warn))}.`, needs: true }
-    : { work: workText, warn: "Nothing needs you.", needs: false };
 }
 
 /** Describe each unmerged proposal or amendment using the merge conditions reported by Desk. */
@@ -311,9 +247,6 @@ export function planNotes(page: MissionPage): string[] {
   });
 }
 
-/** *At work*: each live thread not already under *Needs you*. One not read yet is listed as such, not as working. */
-export const atWork = (workers: Worker[]) => workers.filter((w) => !w.waiting && !w.quiet);
-
 /** How long a thread's latest run has gone on. */
 export function running(w: Worker, now: number): string | null {
   const started = w.info?.started_at ? Date.parse(w.info.started_at) : NaN;
@@ -337,18 +270,6 @@ export function startNote(row: ItemRow): string {
   return [...new Set(until)].join(" · ") || row.cannot_start.join(" · ") || "not ready to start";
 }
 
-/** *Not started*: its open items, those that can start and those that wait. */
-export function notStarted(page: MissionPage): { rows: ItemRow[]; label: string } {
-  const rows = page.items.filter((i) => i.status === "open");
-  const canStart = rows.filter((i) => workAction(page.mission.state, i)?.kind === "start").length;
-  const waiting = rows.length - canStart;
-  const parts = [
-    ...(canStart ? [`${canStart} can start`] : []),
-    ...(waiting ? [`${waiting} ${waiting === 1 ? "waits" : "wait"}`] : []),
-  ];
-  return { rows, label: parts.join(", ") || "none" };
-}
-
 /** When the records' history says an ID took a step, oldest first. */
 const steps = (events: HistoryEvent[], id: string) =>
   events.filter((e) => e.id === id).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -361,7 +282,7 @@ export const planMergedAt = (events: HistoryEvent[], id: string) =>
   steps(events, id).find((e) => e.kind === "merged")?.at ?? null;
 
 /** The done items, newest merge first. */
-export function doneItems(page: MissionPage, events: HistoryEvent[]): ItemRow[] {
+function doneItems(page: MissionPage, events: HistoryEvent[]): ItemRow[] {
   return page.items
     .filter((i) => i.status === "done")
     .sort((a, b) => (mergedAt(events, b.id) ?? "").localeCompare(mergedAt(events, a.id) ?? ""));

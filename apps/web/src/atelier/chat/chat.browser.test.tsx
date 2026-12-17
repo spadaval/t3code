@@ -108,7 +108,7 @@ describe("Atelier in the T3 chat", () => {
       </AtelierContext>
     );
     await using screen = await render(draft("one"));
-    const next = screen.getByRole("button", { name: "Next up 1" });
+    const next = screen.getByRole("button", { name: "Ready to start 1" });
     await expect.element(next).toBeVisible();
     const section = screen.container.querySelector("section")!;
     expect(section.scrollWidth).toBeLessThanOrEqual(260);

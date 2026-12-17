@@ -316,13 +316,19 @@ it.each([false, true])(
     await screen.getByRole("button", { name: "Expand Release search" }).click();
     await screen.getByText("Search filters").click();
     expect(api.openRecord).toHaveBeenCalledWith(desk, "web", "web-2", "item");
-    await screen.getByText("More role threads (1)").click();
+    await screen.getByText("View work list").click();
+    expect(api.openMission).toHaveBeenLastCalledWith(desk, "web", "web-1", "Work");
+    await screen.getByText("Conversations (1)").click();
     await screen.getByText("Thread 1").click();
     expect(api.openThread).toHaveBeenCalledWith("thread-1");
-    await screen.getByRole("button", { name: "All threads", exact: true }).click();
+    const toggleGrouping = async () => {
+      await screen.getByRole("button", { name: /Desk options for/ }).click();
+      await page.getByRole("menuitemcheckbox", { name: "Group conversations by mission" }).click();
+    };
+    await toggleGrouping();
     await expect.element(screen.getByText("Release search")).not.toBeInTheDocument();
     await expect.element(screen.getByText("Thread 1").first()).toBeVisible();
-    await screen.getByText("Show missions").click();
+    await toggleGrouping();
     await expect.element(screen.getByText("Thread 1")).not.toBeInTheDocument();
     offline = true;
     window.dispatchEvent(new Event("focus"));

@@ -40,9 +40,10 @@ export const statusTitle = (status: string, note?: string) => {
 /** `5 open, 1 building`: a mission's items per status, as one line. */
 export const countsLine = (counts: StatusCount[]) =>
   counts.length ? counts.map((c) => `${c.count} ${statusName(c.status)}`).join(", ") : "No items";
-export const total = (counts: StatusCount[]) => counts.reduce((sum, c) => sum + c.count, 0);
+export const total = (counts: StatusCount[]) =>
+  counts.reduce((sum, c) => (c.status === "dropped" ? sum : sum + c.count), 0);
 export const finished = (counts: StatusCount[]) =>
-  counts.filter((c) => closed(c.status)).reduce((sum, c) => sum + c.count, 0);
+  counts.filter((c) => c.status === "done").reduce((sum, c) => sum + c.count, 0);
 
 /** T3 Code's live statuses in words; `waiting` is a thread waiting on a person. */
 export const threadStatus = (status: string) =>
@@ -73,7 +74,7 @@ export function shortName(identity: string): string {
 }
 
 /** What a thread is to a record, as a verb, now and before. */
-export const VERBS: Record<Tie["role"], [string, string]> = {
+const VERBS: Record<Tie["role"], [string, string]> = {
   implementer: ["implements", "implemented"],
   reviewer: ["reviews", "reviewed"],
   planner: ["plans", "planned"],

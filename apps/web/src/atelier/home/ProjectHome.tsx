@@ -12,6 +12,8 @@ import {
   RotateCcw,
   ShieldCheck,
   Target,
+  ArrowUpRight,
+  MessageCircle,
 } from "lucide-react";
 import { useState } from "react";
 import type { HistoryResponse } from "~/atelier/desk-api/HistoryResponse";
@@ -24,7 +26,9 @@ import type { RoadmapResponse } from "~/atelier/desk-api/RoadmapResponse";
 import type { Status } from "~/atelier/desk-api/Status";
 import type { StatusCount } from "~/atelier/desk-api/StatusCount";
 import { useAtelier } from "../context";
-import { ago, span } from "../mission/model";
+import { Work, MissionActivity } from "../mission/Details";
+import { Progress } from "./Progress";
+import { ago, asksYou, span, leadThread, section as missionSection } from "../mission/model";
 import { useDeskRead } from "../react/desk";
 import { Button } from "~/components/ui/button";
 import { Conversations } from "./Conversations";
@@ -32,6 +36,10 @@ import { Empty, Heading, ReadNotice, rowClass, Sections } from "./parts";
 import * as h from "./model";
 
 export type ProjectHomeProps = {
+  focus?: string | undefined;
+  selectMission?(id: string): void;
+  section?: string | undefined;
+  selectSection?(section: string): void;
   desk: string;
   repo: string;
   openMission(id: string, proposed: boolean): void;
@@ -39,12 +47,17 @@ export type ProjectHomeProps = {
   now?: () => number;
 };
 
-const sections = ["Desk", "Roadmap", "History", "Activity"] as const;
+const sections = ["Missions", "Work queue", "Roadmap", "History", "Activity"] as const;
 
 export function ProjectHome(props: ProjectHomeProps) {
-  const { desk, repo } = props;
-  const [view, setView] = useState<(typeof sections)[number]>("Desk");
+  const { desk, repo, section, selectSection } = props;
+  const [localView, setLocalView] = useState<(typeof sections)[number]>("Missions");
+  const view = sections.find((option) => option === section) ?? localView;
+  const setView = selectSection ?? setLocalView;
   const history = view === "History";
+  const [localChoice, chooseLocal] = useState<string | null>(null);
+  const choice = props.focus ?? localChoice;
+  const choose = props.selectMission ?? chooseLocal;
   const read = useDeskRead<MissionsResponse>(
     desk,
     h.paths.missions(repo) + (history ? "?done=true" : ""),
@@ -53,27 +66,123 @@ export function ProjectHome(props: ProjectHomeProps) {
   const rows = read.data?.missions ?? [];
   const now = (props.now ?? Date.now)();
   const fetched = read.data?.fetched;
+  const attention = rows.filter(
+    (r) => r.waiting.length || r.state === "proposed" || r.state === "stop_pending",
+  );
+  const other = rows.filter((r) => !attention.includes(r));
+  const current =
+    rows.find((r) => r.id === choice) ?? attention[0] ?? other.find((r) => r.begun) ?? other[0];
   return (
     <div
       className="@container h-full min-h-0 overflow-y-auto scrollbar-gutter-both text-sm text-foreground"
       data-project-home={view}
     >
-      <div className="mx-auto flex max-w-5xl flex-col gap-5 px-6 py-5 @max-[560px]:px-3">
+      <div className="mx-auto flex max-w-6xl flex-col gap-5 px-6 py-5 @max-[560px]:px-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Sections label="Project views" options={sections} value={view} select={setView} />
+          <h1 className="min-w-0 truncate px-2 text-xl font-semibold tracking-tight">{repo}</h1>
           {fetched?.at && (
-            <span className="px-2 text-xs text-muted-foreground" title={fetched.at}>
+            <span
+              className="px-2 text-xs text-muted-foreground"
+              title={"Last repository fetch · " + fetched.at}
+            >
               Fetched {ago(fetched.at, now)}
             </span>
           )}
         </div>
+        <Sections label="Project views" options={sections} value={view} select={setView} />
         <ReadNotice read={read} />
         {fetched?.error && (
           <p role="alert" className="break-words px-2 text-xs text-destructive-foreground">
             Fetch {repo} · {fetched.error}
           </p>
         )}
-        {view === "Desk" && (
+        {view === "Missions" && current && (
+          <div className="grid min-w-0 gap-6 @min-[820px]:grid-cols-[minmax(14rem,28%)_minmax(0,1fr)]">
+            {rows.length > 1 && (
+              <select
+                aria-label="Select mission"
+                className="w-full min-w-0 rounded-md border bg-background px-2 py-2 text-sm @min-[820px]:hidden"
+                value={current.id}
+                onChange={(e) => choose(e.target.value)}
+              >
+                {rows.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.title}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div className="hidden min-w-0 flex-col gap-5 @min-[820px]:flex @min-[820px]:border-r @min-[820px]:pr-4">
+              {[
+                { name: "Needs you", missions: attention },
+                { name: "Active missions", missions: other.filter((m) => m.begun) },
+                { name: "Upcoming", missions: other.filter((m) => !m.begun) },
+              ].map(
+                ({ name, missions }) =>
+                  missions.length > 0 && (
+                    <section key={name}>
+                      <Heading count={missions.length} warn={name === "Needs you"}>
+                        {name}
+                      </Heading>
+                      {missions.map((m) => {
+                        const total = m.counts.reduce(
+                          (n, c) => (c.status === "dropped" ? n : n + c.count),
+                          0,
+                        );
+                        const done = m.counts.find((c) => c.status === "done")?.count ?? 0;
+                        return (
+                          <button
+                            type="button"
+                            aria-pressed={m.id === current.id}
+                            key={m.id}
+                            title={m.title}
+                            onClick={() => choose(m.id)}
+                            className="my-1 flex w-full min-w-0 cursor-pointer flex-col gap-2 rounded-md border border-transparent px-3 py-3 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:border-border aria-pressed:bg-muted"
+                          >
+                            <span className="line-clamp-3 font-medium leading-snug [overflow-wrap:anywhere]">
+                              {m.title}
+                            </span>
+                            <span className="flex w-full items-center gap-2 text-xs tabular-nums text-muted-foreground">
+                              {m.state === "proposed" ? (
+                                "Review plan"
+                              ) : m.state === "stop_pending" ? (
+                                "Stop pending"
+                              ) : m.waiting.length ? (
+                                m.waiting.length + " waiting"
+                              ) : total ? (
+                                <>
+                                  <span className="h-1.5 max-w-28 flex-1 overflow-hidden rounded-full bg-muted-foreground/20">
+                                    <span
+                                      className="block h-full bg-success"
+                                      style={{ width: (done / total) * 100 + "%" }}
+                                    />
+                                  </span>
+                                  {done}/{total}
+                                </>
+                              ) : (
+                                "No work items"
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </section>
+                  ),
+              )}
+              <RecentMissions
+                desk={desk}
+                repo={repo}
+                openMission={props.openMission}
+                history={() => setView("History")}
+              />
+            </div>
+            <MissionFocus key={current.id} {...props} selected={current} />
+          </div>
+        )}
+        {view === "Missions" && !current && !!read.data && (
+          <Empty>No open missions. Showing the project work queue.</Empty>
+        )}
+        {(view === "Work queue" || (view === "Missions" && !current && !!read.data)) && (
           <Desk {...props} rows={rows} nowMs={now} missionsLoaded={!!read.data} />
         )}
         {view === "Roadmap" && <Roadmap {...props} rows={rows} />}
@@ -95,13 +204,138 @@ export function ProjectHome(props: ProjectHomeProps) {
 
 type ProjectRead = ProjectHomeProps & { rows: MissionRow[]; nowMs: number };
 
+function RecentMissions({
+  desk,
+  repo,
+  openMission,
+  history,
+}: Pick<ProjectHomeProps, "desk" | "repo" | "openMission"> & { history(): void }) {
+  const read = useDeskRead<MissionsResponse>(desk, h.paths.missions(repo) + "?done=true", 120_000);
+  const rows = read.data?.missions ?? [];
+  if (!read.error && !rows.length) return null;
+  return (
+    <section>
+      <Heading
+        action={
+          <Button variant="ghost-muted" size="xs" onClick={history}>
+            See history
+            <ChevronRight />
+          </Button>
+        }
+      >
+        Finished
+      </Heading>
+      <ReadNotice read={read} />
+      {rows.slice(0, 4).map((m) => (
+        <button
+          key={m.id}
+          type="button"
+          title={m.title}
+          className={rowClass + " w-full text-muted-foreground hover:text-foreground"}
+          onClick={() => openMission(m.id, false)}
+        >
+          {m.state === "stopped" ? (
+            <CircleX aria-label="Stopped" className="size-3.5 shrink-0" />
+          ) : (
+            <CircleCheck aria-label="Completed" className="size-3.5 shrink-0" />
+          )}
+          <span className="line-clamp-2 text-[13px]">{m.title}</span>
+        </button>
+      ))}
+    </section>
+  );
+}
+
+function MissionFocus({
+  desk,
+  repo,
+  selected,
+  openItem,
+  openMission,
+}: ProjectHomeProps & { selected: MissionRow }) {
+  const read = useDeskRead<MissionPage>(desk, h.paths.mission(repo, selected.id), 30_000);
+  const mission = read.data;
+  const { openThread, openMission: showMission } = useAtelier();
+  const lead = mission && leadThread(mission);
+  const needs = mission?.items.filter(asksYou) ?? [];
+  const outcome = mission && missionSection(mission, "Outcome");
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      <header className="flex flex-col items-start gap-3 px-2">
+        <h2 className="text-lg leading-snug font-semibold text-balance [overflow-wrap:anywhere]">
+          {selected.title}
+        </h2>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => openMission(selected.id, selected.state === "proposed")}
+          >
+            {selected.state === "proposed" ? "Review plan" : "Open mission"}
+            <ArrowUpRight />
+          </Button>
+          {lead && (
+            <Button variant="ghost" size="sm" onClick={() => openThread(lead.identity)}>
+              <MessageCircle />
+              Talk to {lead.role}
+            </Button>
+          )}
+        </div>
+      </header>
+      <ReadNotice read={read} />
+      {read.loading && <Empty>Loading mission…</Empty>}
+      {mission && (
+        <>
+          {mission.fetched.error && (
+            <p role="alert" className="px-2 text-xs text-warning-foreground">
+              {mission.fetched.error}
+            </p>
+          )}
+          {selected.state === "proposed" && outcome && (
+            <p className="line-clamp-3 max-w-[70ch] px-2 text-muted-foreground">{outcome}</p>
+          )}
+          <Progress mission={mission} />
+          {!!needs.length && (
+            <section>
+              <Heading warn count={needs.length}>
+                Decisions
+              </Heading>
+              {needs.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={rowClass + " w-full"}
+                  onClick={() => openItem(item.id)}
+                >
+                  {item.title}
+                  <ChevronRight className="ml-auto size-4 shrink-0" />
+                </button>
+              ))}
+            </section>
+          )}
+          <Work
+            mission={mission}
+            desk={desk}
+            repo={repo}
+            openItem={openItem}
+            stale={!!read.error || !!mission.fetched.error}
+            preview
+            showAll={() => showMission(desk, repo, selected.id, "Work")}
+          />
+          <MissionActivity compact mission={mission} desk={desk} repo={repo} openItem={openItem} />
+        </>
+      )}
+    </div>
+  );
+}
+
 function Desk(props: ProjectRead & { missionsLoaded: boolean }) {
   const { repo, desk, openMission, openItem, rows, nowMs } = props;
   const { repositories, startWork, openThread, openInbox } = useAtelier();
   const repository = repositories.find((r) => r.desk === desk && r.repo === repo);
   const launch = useDeskRead<LaunchResponse>(desk, h.paths.launch(repo), 30_000);
   const data = launch.data;
-  const active = rows.filter((m) => m.state === "open" || m.state === "stop_pending");
+
   const [expanded, setExpanded] = useState(false);
   return (
     <>
@@ -154,14 +388,6 @@ function Desk(props: ProjectRead & { missionsLoaded: boolean }) {
           ))}
         </section>
       )}
-      {active.length > 0 && (
-        <section>
-          <Heading count={active.length}>Active missions</Heading>
-          {active.map((mission) => (
-            <MissionLine key={mission.id} {...props} mission={mission} />
-          ))}
-        </section>
-      )}
       <div className="grid gap-6 @min-[860px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="@container flex min-w-0 flex-col gap-6">
           {data && (
@@ -185,7 +411,6 @@ function Desk(props: ProjectRead & { missionsLoaded: boolean }) {
                         <span className="block truncate text-xs text-muted-foreground">
                           {item.stage}
                           {item.age_seconds !== null && ` · ${span(item.age_seconds * 1000)} ago`}
-                          {holder?.title && ` · ${holder.title}`}
                         </span>
                       </span>
                     </button>
@@ -210,7 +435,7 @@ function Desk(props: ProjectRead & { missionsLoaded: boolean }) {
           )}
           {data && (
             <section>
-              <Heading>Next up</Heading>
+              <Heading>Ready to start</Heading>
               {!data.ready.length && <Empty>No items ready to start.</Empty>}
               {data.ready.map((item) => (
                 <div key={item.id} className="flex items-center gap-2">
@@ -326,7 +551,7 @@ function Activity({ repo, desk, rows, openMission, openItem, nowMs }: ProjectRea
 const GLYPHS: Record<Status, [typeof Circle, string]> = {
   open: [Circle, "text-muted-foreground"],
   building: [CircleDot, "text-info-foreground"],
-  in_review: [Eye, "text-violet-500"],
+  in_review: [Eye, "text-warning-foreground"],
   changes_requested: [RotateCcw, "text-destructive-foreground"],
   approved: [ShieldCheck, "text-success-foreground"],
   done: [CircleCheck, "text-success-foreground"],
@@ -341,7 +566,7 @@ function Glyph({ status }: { status: Status }) {
 const BAR: Record<Status, string> = {
   open: "bg-muted-foreground/40",
   building: "bg-info",
-  in_review: "bg-violet-500",
+  in_review: "bg-warning",
   changes_requested: "bg-destructive",
   approved: "bg-success/60",
   done: "bg-success",
@@ -383,7 +608,7 @@ function MissionLine({
   openItem(id: string): void;
 }) {
   const [open, setOpen] = useState(startOpen);
-  const total = m.counts.reduce((n, c) => n + c.count, 0);
+  const total = m.counts.reduce((n, c) => (c.status === "dropped" ? n : n + c.count), 0);
   const done = m.counts.filter((c) => c.status === "done").reduce((n, c) => n + c.count, 0);
   const proposed = m.state === "proposed";
   const status = {
@@ -418,9 +643,7 @@ function MissionLine({
           className={`flex min-w-0 cursor-pointer flex-col gap-0.5 px-1 py-1 text-left ${lineFocus}`}
         >
           <span className="line-clamp-2 font-medium [overflow-wrap:anywhere]">{m.title}</span>
-          <span className="max-w-full truncate text-muted-foreground text-xs">
-            <span className="font-mono">{m.id}</span> · {status}
-          </span>
+          <span className="max-w-full truncate text-muted-foreground text-xs">{status}</span>
         </button>
         <span className="@max-[480px]:hidden">
           {m.waiting.length > 0 ? (
@@ -430,7 +653,7 @@ function MissionLine({
           ) : null}
         </span>
         <span className="@max-[720px]:hidden">
-          <ScopeBar counts={m.counts} />
+          <ScopeBar counts={m.counts.filter((c) => c.status !== "dropped")} />
         </span>
         <span className="text-right font-mono text-muted-foreground text-xs tabular-nums">
           {done}/{total}
@@ -454,14 +677,17 @@ function MissionItems({
   openItem(id: string): void;
 }) {
   const page = useDeskRead<MissionPage>(desk, h.paths.mission(repo, id));
+  const [showAll, setShowAll] = useState(false);
   const pad = "pb-2 pl-[2.6rem] @max-[560px]:pl-6";
   const { items, threads } = page.data ?? { items: [], threads: [] };
+  const sorted = h.sortItems(items);
+  const visible = showAll ? sorted : sorted.slice(0, 5);
   return (
-    <div className={`flex flex-col ${pad}`} data-items={id}>
+    <div className={`flex min-w-0 flex-col ${pad}`} data-items={id}>
       <ReadNotice read={page} />
       {page.loading && <Empty>Reading items…</Empty>}
       {page.data && !items.length && <Empty>No items yet.</Empty>}
-      {h.sortItems(items).map((row) => (
+      {visible.map((row) => (
         <ItemLine
           key={row.id}
           row={row}
@@ -470,6 +696,17 @@ function MissionItems({
           openItem={openItem}
         />
       ))}
+      {sorted.length > 5 && (
+        <Button
+          className="mt-1 self-start"
+          size="xs"
+          variant="ghost-muted"
+          aria-expanded={showAll}
+          onClick={() => setShowAll(!showAll)}
+        >
+          {showAll ? "Show fewer" : `Show ${sorted.length - 5} more`}
+        </Button>
+      )}
     </div>
   );
 }
@@ -511,35 +748,37 @@ function ItemLine({
   priority?: boolean;
   openItem(id: string): void;
 }) {
-  const blocked = h.blockedLine(row);
+  const blocked = row.waiting_on.length;
+  const waiting = asksYou(row);
+  const label = waiting
+    ? "Needs you"
+    : blocked
+      ? `Waiting on ${blocked}`
+      : row.startable && row.status === "open"
+        ? "Ready"
+        : stage
+          ? h.statusWord(row.status, row.approval_note)
+          : null;
   return (
     <button
       type="button"
       data-item-row={row.id}
       onClick={() => openItem(row.id)}
-      title={`${row.id} · ${row.title}`}
-      className={`grid min-h-8 w-full cursor-pointer grid-cols-[14px_auto_minmax(0,1fr)_auto] items-center gap-2 px-1.5 py-0.5 text-left ${lineFocus}`}
+      title={[row.id, row.title, h.blockedLine(row), holder].filter(Boolean).join(" · ")}
+      className={`grid min-h-8 w-full cursor-pointer grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-2 px-1.5 py-1.5 text-left ${lineFocus}`}
     >
       <Glyph status={row.status} />
-      <span className="max-w-32 truncate font-mono text-muted-foreground text-xs @max-[480px]:max-w-20">
-        {row.id}
-      </span>
-      <span className="truncate">{row.title}</span>
+      <span className="line-clamp-2 wrap-anywhere">{row.title}</span>
       <span className="flex min-w-0 max-w-60 items-center gap-2.5 whitespace-nowrap @max-[560px]:max-w-24 text-muted-foreground text-xs">
-        {blocked ? (
-          <span className="text-destructive-foreground @max-[728px]:hidden">{blocked}</span>
-        ) : null}
-        {holder ? (
-          <span className="max-w-56 truncate text-foreground/80 @max-[560px]:hidden" data-holder="">
-            {holder}
+        {label && (
+          <span
+            className={
+              waiting ? "truncate text-warning-foreground" : "truncate first-letter:uppercase"
+            }
+          >
+            {label}
           </span>
-        ) : null}
-        {row.needs_human ? (
-          <span className="text-warning-foreground @max-[560px]:hidden">Needs you</span>
-        ) : null}
-        {stage ? (
-          <span className="truncate">{h.statusWord(row.status, row.approval_note)}</span>
-        ) : null}
+        )}
         {priority ? <Priority priority={row.priority} /> : null}
       </span>
     </button>
@@ -552,7 +791,7 @@ function LooseItems({ rows, openItem }: { rows: ItemRow[]; openItem(id: string):
   const shown = all ? rows : rows.slice(0, h.LOOSE_SHOWN);
   return (
     <div className="flex flex-col pt-1.5 pb-2" data-loose="">
-      <div className="px-1.5 py-1 font-semibold text-muted-foreground text-xs">In no mission</div>
+      <div className="px-1.5 py-1 font-semibold text-muted-foreground text-xs">Standalone work</div>
       {shown.map((row) => (
         <ItemLine
           key={row.id}

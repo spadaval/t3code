@@ -33,8 +33,8 @@ no framing permission. Keep the Desk on a different origin from the web app.
   **Atelier** lists projects across connected Desks.
 - A linked project opens its Desk without requiring a thread. Expand a mission
   to reach the lead, current work and associated conversations. Other threads
-  keep their usual T3 controls. **All threads** restores the full list for that
-  project. The full list also returns if mission data is unavailable.
+  keep their usual T3 controls. Use the **…** menu next to Desk to turn **Group conversations by mission**
+  on or off for that project. The full list also returns if mission data is unavailable.
 - Projects match by repository identity. Use the project selector in Atelier
   settings to link a project explicitly when the match is ambiguous.
 - Open a mission to browse work, conversations, documents and activity.

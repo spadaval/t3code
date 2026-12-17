@@ -19,7 +19,7 @@ import type { RequestError } from "../api";
 import { useDeskReads, type DeskAnswer } from "../react/desk";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { planNotes } from "../mission/model";
+import { asksYou, roleWord, planNotes } from "../mission/model";
 import * as m from "./model";
 import { dotClass, Heading, MissionGlyph, Note, Row, StatusDot } from "./parts";
 import { ProjectGlance } from "./ProjectGlance";
@@ -124,7 +124,11 @@ export function ThisThread(props: ThisThreadProps) {
   const agents = [
     ...new Set(
       missionPages.flatMap((p) =>
-        (p?.threads ?? []).filter((a) => a.item !== null && !a.thread).map((a) => a.identity),
+        (p?.threads ?? [])
+          .filter(
+            (a) => !a.thread && p?.items.some((i) => i.id === a.item && (i.started || asksYou(i))),
+          )
+          .map((a) => a.identity),
       ),
     ),
   ];
@@ -231,7 +235,10 @@ export function ThisThread(props: ThisThreadProps) {
   const proposed = (repo: string, id: string, status: Tie["status"]) =>
     m.proposed(repo, id, status, missionPages, inbox);
   const waits = m.waits(arranged);
-  const holds = arranged.itemTies.length + arranged.missionTies.length;
+  const heldMissions = arranged.missionTies.filter(
+    (t) => !arranged.workTies.some((w) => w.repo === t.repo && w.id === t.id),
+  );
+  const holds = arranged.itemTies.length + heldMissions.length;
 
   return (
     <div
@@ -259,7 +266,7 @@ export function ThisThread(props: ThisThreadProps) {
           </Button>
         </header>
         {arranged.earlier ? (
-          <p className="text-muted-foreground text-xs">Earlier it {arranged.earlier}.</p>
+          <p className="text-muted-foreground text-xs">Earlier · {arranged.earlier}</p>
         ) : null}
         {[...failed, ...detailFailures].map((line) => (
           <Note
@@ -267,11 +274,11 @@ export function ThisThread(props: ThisThreadProps) {
           >{`Could not read ${/^[A-Z][a-z]/.test(line) ? line.charAt(0).toLowerCase() + line.slice(1) : line}`}</Note>
         ))}
         {loading ? (
-          <p className="text-muted-foreground text-xs">Reading what this thread holds…</p>
+          <p className="text-muted-foreground text-xs">Loading linked work…</p>
         ) : empty ? (
           <>
             <p className="mt-2 text-muted-foreground text-xs" data-empty="">
-              This thread holds nothing, started nothing and names no record. Here is {repository}.
+              No linked work. Showing project activity.
             </p>
             <ProjectGlance desk={desk} repo={repository} now={now} actions={props} />
           </>
@@ -280,7 +287,7 @@ export function ThisThread(props: ThisThreadProps) {
             {waits > 0 ? (
               <section data-section="waiting">
                 <Heading warn count={waits}>
-                  Waiting on you
+                  Needs you
                 </Heading>
                 {arranged.waitingPlans.map(({ repo, mission }) => (
                   <Row
@@ -312,7 +319,7 @@ export function ThisThread(props: ThisThreadProps) {
 
             {holds > 0 ? (
               <section data-section="holds">
-                <Heading count={holds}>Holds</Heading>
+                <Heading count={holds}>Assigned work</Heading>
                 {arranged.itemTies.map((t) => (
                   <ItemHold
                     key={`${t.repo}/${t.id}`}
@@ -321,7 +328,7 @@ export function ThisThread(props: ThisThreadProps) {
                     actions={props}
                   />
                 ))}
-                {arranged.missionTies.map((t) => (
+                {heldMissions.map((t) => (
                   <MissionHold
                     key={`${t.repo}/${t.id}`}
                     tie={t}
@@ -335,7 +342,7 @@ export function ThisThread(props: ThisThreadProps) {
 
             {arranged.workTies.length > 0 ? (
               <section data-section="work">
-                <Heading count={arranged.workTies.length}>Work under this thread</Heading>
+                <Heading count={arranged.workTies.length}>Missions</Heading>
                 {arranged.workTies.map((t) => (
                   <MissionWork
                     key={`${t.repo}/${t.id}`}
@@ -351,7 +358,7 @@ export function ThisThread(props: ThisThreadProps) {
 
             {arranged.others.length > 0 ? (
               <section data-section="started">
-                <Heading count={arranged.others.length}>Other threads it started</Heading>
+                <Heading count={arranged.others.length}>Delegated conversations</Heading>
                 {arranged.others.map(({ id, ties }) => (
                   <ChildRow
                     key={id}
@@ -389,13 +396,15 @@ function ScopeBar({ counts }: { counts: StatusCount[] }) {
       aria-label={m.countsLine(counts)}
       title={m.countsLine(counts)}
     >
-      {counts.map((c) => (
-        <i
-          key={c.status}
-          className={`h-full ${dotClass[c.status] ?? ""} border-0`}
-          style={{ flex: c.count }}
-        />
-      ))}
+      {counts
+        .filter((c) => c.status !== "dropped")
+        .map((c) => (
+          <i
+            key={c.status}
+            className={`h-full ${dotClass[c.status] ?? ""} border-0`}
+            style={{ flex: c.count }}
+          />
+        ))}
     </span>
   );
 }
@@ -431,12 +440,12 @@ function CardTitle({
       {glyph}
       <button
         type="button"
-        className="min-w-0 flex-1 cursor-pointer truncate text-left font-medium hover:underline"
+        className="min-w-0 flex-1 cursor-pointer line-clamp-2 text-left font-medium hover:underline"
         onClick={onClick}
-        title={`${id}: ${action}`}
+        title={`${id} · ${title} · ${action}`}
         data-title={id}
       >
-        <span className="font-mono font-normal text-muted-foreground text-xs">{id}</span> {title}
+        {title}
       </button>
       {aside}
     </header>
@@ -467,15 +476,12 @@ function ItemHold({
         aside={<Badge variant="outline">{m.statusTitle(status, row?.approval_note)}</Badge>}
         action="open its page"
       />
-      <p className="text-muted-foreground text-xs">This thread {m.VERBS[tie.role][0]} this item.</p>
+
       {page && page.done_when.length > 0 ? (
-        <>
-          <div className="text-muted-foreground text-xs">
-            Ready for review:{" "}
-            <span className="tabular-nums">
-              {ticked} of {page.done_when.length} ticked
-            </span>
-          </div>
+        <details>
+          <summary className="cursor-pointer text-xs text-muted-foreground">
+            Checklist · {ticked} of {page.done_when.length} complete
+          </summary>
           <ul className="flex flex-col gap-1 text-xs" data-done-when="">
             {page.done_when.map((d, at) => (
               <li
@@ -496,7 +502,7 @@ function ItemHold({
               </li>
             ))}
           </ul>
-        </>
+        </details>
       ) : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
         {page?.pull_request ? (
@@ -515,7 +521,7 @@ function ItemHold({
         {reviewer ? (
           <span>Reviewed by {reviewer}</span>
         ) : row?.status === "in_review" ? (
-          <span>No reviewer holds it yet</span>
+          <span>Awaiting reviewer</span>
         ) : null}
         <Button size="xs" variant="ghost" className="ml-auto" onClick={open}>
           Open item
@@ -542,7 +548,7 @@ function MissionHold({
   proposed: boolean;
   actions: ThreadActions;
 }) {
-  const open = page?.items.filter((i) => !m.closed(i.status)) ?? [];
+  const open = page?.items.filter((i) => i.started || asksYou(i)) ?? [];
   const counts = page?.mission.counts ?? [];
   const openMission = () => actions.openMission(tie.repo, tie.id, proposed);
   return (
@@ -563,7 +569,8 @@ function MissionHold({
         action={proposed ? "a proposed plan: open its record page" : "open the mission page"}
       />
       <p className="text-muted-foreground text-xs">
-        This thread {m.VERBS[tie.role][0]} this mission{proposed ? ", a plan still proposed" : ""}.
+        {roleWord(tie.role)}
+        {proposed ? " · Proposed plan" : ""}
         {page ? planNotes(page).map((note) => ` ${note}`) : null}
       </p>
       {page ? <ScopeBar counts={counts} /> : null}
@@ -615,7 +622,7 @@ function ThreadChip({
   return (
     <button
       type="button"
-      className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-sm border border-border px-1.5 text-muted-foreground text-xs hover:bg-accent hover:text-foreground"
+      className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-sm border border-border px-1.5 text-muted-foreground text-xs hover:bg-accent hover:text-foreground"
       onClick={() => openThread(agent.identity)}
       title={`${title}\n${agent.role}, ${status}${model ? `, ${model}` : ""}`}
       data-chip={agent.identity}
@@ -624,9 +631,8 @@ function ThreadChip({
         className={`size-1.5 rounded-full ${m.ENDED.has(status) || !(agent.thread ?? info) ? "bg-muted-foreground/50" : status === "waiting" ? "bg-warning" : "bg-success"}`}
         aria-hidden
       />
-      {agent.role === "implementer" ? "impl" : "review"}
+      {agent.role === "implementer" ? "Implementation" : "Review"}
       <span>{status.replaceAll("_", " ")}</span>
-      {model ? <span className="font-mono">{model.replace(/^claude-|^gpt-/, "")}</span> : null}
     </button>
   );
 }
@@ -670,40 +676,42 @@ function MissionWork({
         action={proposed ? "a proposed plan: open its record page" : "open the mission page"}
       />
       <p className="text-muted-foreground text-xs">
-        This thread {m.VERBS[tie.role][tie.current ? 0 : 1]} this mission
-        {done ? ", which is done" : proposed ? ", a plan still proposed" : ""}.
+        {roleWord(tie.role)}
+        {done ? " · Completed" : proposed ? " · Proposed plan" : ""}
       </p>
       {page ? <ScopeBar counts={counts} /> : null}
-      {(page?.items ?? []).map((i) => {
-        const agents = (page?.threads ?? []).filter(
-          (a) => a.item === i.id && (a.role === "implementer" || a.role === "reviewer"),
-        );
-        return (
-          <div key={i.id} data-work-item={i.id}>
-            <Row
-              id={i.id}
-              row={`item:${i.id}`}
-              title={i.title}
-              glyph={<StatusDot status={i.status} />}
-              note={<span>{m.statusName(i.status, i.approval_note)}</span>}
-              onClick={() => actions.openItem(tie.repo, i.id)}
-              dim={m.closed(i.status)}
-            />
-            {agents.length > 0 ? (
-              <div className="flex flex-wrap gap-1 pb-1 pl-7">
-                {agents.map((a) => (
-                  <ThreadChip
-                    key={`${a.identity}:${a.role}`}
-                    agent={a}
-                    read={threadRead(infos.get(m.paths.thread(a.identity)))}
-                    openThread={actions.openThread}
-                  />
-                ))}
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
+      {(page?.items ?? [])
+        .filter((i) => i.started || asksYou(i))
+        .map((i) => {
+          const agents = (page?.threads ?? []).filter(
+            (a) => a.item === i.id && (a.role === "implementer" || a.role === "reviewer"),
+          );
+          return (
+            <div key={i.id} data-work-item={i.id}>
+              <Row
+                id={i.id}
+                row={`item:${i.id}`}
+                title={i.title}
+                glyph={<StatusDot status={i.status} />}
+                note={<span>{m.statusName(i.status, i.approval_note)}</span>}
+                onClick={() => actions.openItem(tie.repo, i.id)}
+                dim={m.closed(i.status)}
+              />
+              {agents.length > 0 ? (
+                <div className="flex flex-wrap gap-1 pb-1 pl-7">
+                  {agents.map((a) => (
+                    <ThreadChip
+                      key={`${a.identity}:${a.role}`}
+                      agent={a}
+                      read={threadRead(infos.get(m.paths.thread(a.identity)))}
+                      openThread={actions.openThread}
+                    />
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
     </Card>
   );
 }

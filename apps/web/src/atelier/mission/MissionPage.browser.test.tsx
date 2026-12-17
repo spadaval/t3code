@@ -1,3 +1,4 @@
+import { page } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
 import "~/index.css";
@@ -10,6 +11,7 @@ const { deskGet } = vi.hoisted(() => ({
 vi.mock("../api", () => ({ deskGet }));
 
 it("routes work to its own reviewer, excludes human decisions and withdraws Start after a failed refresh", async () => {
+  await page.viewport(1100, 740);
   const repo = { desk: "https://desk.test", repo: "demo", identity: null, slug: "demo" };
   const openThread = vi.fn();
   const startWork = vi.fn();
@@ -61,6 +63,12 @@ it("routes work to its own reviewer, excludes human decisions and withdraws Star
   const start = screen.getByRole("button", { name: "Start", exact: true });
   await start.click();
   expect(startWork).toHaveBeenCalledExactlyOnceWith(repo, "demo-a");
+  const search = screen.getByRole("searchbox", { name: "Find work items" });
+  await search.fill("demo-b");
+  await expect.element(screen.getByText("Needs input", { exact: true })).toBeVisible();
+  await expect.element(start).not.toBeInTheDocument();
+  await search.fill("");
+  await expect.element(start).toBeVisible();
   offline = true;
   await act(() => {
     window.dispatchEvent(new Event("focus"));
@@ -71,6 +79,7 @@ it("routes work to its own reviewer, excludes human decisions and withdraws Star
 });
 
 it("keeps a selected document pinned to the mission revision and clears its previous text on refresh", async () => {
+  await page.viewport(390, 760);
   let revision = "abc123";
   const pending = Promise.withResolvers<unknown>();
   deskGet.mockImplementation(async (_, path) => {
@@ -104,7 +113,7 @@ it("keeps a selected document pinned to the mission revision and clears its prev
       openUrl={vi.fn()}
     />,
   );
-  await screen.getByRole("button", { name: "Documents" }).click();
+  await screen.getByRole("combobox", { name: "Mission views" }).selectOptions("Documents");
   await screen.getByRole("button", { name: /Design/ }).click();
   await expect.element(screen.getByText("First design")).toBeVisible();
   revision = "def456";

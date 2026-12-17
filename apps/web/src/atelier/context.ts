@@ -22,7 +22,7 @@ export interface Atelier {
   startWork(repo: Repository, id: string): void;
   openThread(id: string): void;
   openHome(repo: Repository): void;
-  openMission(desk: string, repo: string, id: string): void;
+  openMission(desk: string, repo: string, id: string, section?: "Work" | "Conversations"): void;
 }
 
 // Popouts and standalone Markdown previews can be outside the main window's sidebar.

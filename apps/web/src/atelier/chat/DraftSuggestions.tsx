@@ -85,39 +85,38 @@ function Suggestions({ draftId, read, replace, repo }: DraftProps & { repo: Repo
           {data ? (
             <>
               <button type="button" className={trigger} onClick={() => openInbox(repo.desk)}>
-                <Inbox className="size-3.5" /> Waiting {data.waiting}
+                <Inbox className="size-3.5" /> Needs you {data.waiting}
               </button>
               <Popover open={motion} onOpenChange={setMotion}>
                 <PopoverTrigger className={trigger}>
-                  In motion {data.in_motion.length}
+                  In progress {data.in_motion.length}
                   <ChevronDown className="size-3" />
                 </PopoverTrigger>
-                <PopoverPopup width="md" padding="compact" aria-label="Work in motion">
+                <PopoverPopup width="md" padding="compact" aria-label="Work in progress">
                   {data.in_motion.length ? (
                     data.in_motion.map((item) => (
                       <button
                         key={item.id}
                         type="button"
                         className={row}
-                        title={item.stage}
+                        title={item.id + " · " + item.stage}
                         onClick={() => {
                           setMotion(false);
                           if (item.live && item.holder) openThread(item.holder.identity);
                           else openRecord(repo.desk, repo.repo, item.id, "item");
                         }}
                       >
-                        <code className="shrink-0 text-xs text-muted-foreground">{item.id}</code>
-                        <span className="truncate">{item.title}</span>
+                        <span className="line-clamp-2 text-left wrap-anywhere">{item.title}</span>
                       </button>
                     ))
                   ) : (
-                    <p className="p-2 text-sm">No work in motion.</p>
+                    <p className="p-2 text-sm">No work in progress.</p>
                   )}
                 </PopoverPopup>
               </Popover>
               <Popover open={ready} onOpenChange={setReady}>
                 <PopoverTrigger className={trigger}>
-                  Next up {data.ready.length}
+                  Ready to start {data.ready.length}
                   <ChevronDown className="size-3" />
                 </PopoverTrigger>
                 <PopoverPopup
@@ -142,8 +141,10 @@ function Suggestions({ draftId, read, replace, repo }: DraftProps & { repo: Repo
                         title={text ?? `Invalid Atelier item ID: ${item.id}`}
                         onClick={() => text && suggest(text)}
                       >
-                        <code className="shrink-0 text-xs text-muted-foreground">{item.id}</code>
-                        <span className="truncate">{item.title}</span>
+                        <span className="line-clamp-2 text-left wrap-anywhere">{item.title}</span>
+                        <code className="ml-auto shrink-0 text-xs text-muted-foreground">
+                          {item.id}
+                        </code>
                       </button>
                     );
                   })}
