@@ -1,3 +1,5 @@
+import { MarkdownMark, useRecordLinks } from "~/atelier/chat/RecordLink";
+import { referenceId } from "~/atelier/chat/references";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
@@ -1491,6 +1493,7 @@ function MarkdownCode({
 }
 
 const CHAT_MARKDOWN_COMPONENTS = {
+  mark: MarkdownMark,
   h1: markdownHeadingRenderer(1),
   h2: markdownHeadingRenderer(2),
   h3: markdownHeadingRenderer(3),
@@ -2442,6 +2445,7 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
     components: CHAT_MARKDOWN_COMPONENTS,
     variant: String(headingLevelOffset),
     isIsland: (node) => {
+      if (node.tagName === "mark" && referenceId(node)) return true;
       switch (node.tagName) {
         case "a":
         case "img":
@@ -2522,10 +2526,20 @@ const MarkdownSource = memo(function MarkdownSource({
     if (cache) render.remember(entry);
   }, [render, entry, cache]);
   const islandState = use(ChatMarkdownRendererContext);
+  const tree = useRecordLinks(
+    entry.tree,
+    Boolean(
+      islandState?.threadRef &&
+      !markdown.extensions.inert &&
+      !markdown.extensions.preview &&
+      !markdown.extensions.changeRequest &&
+      text.includes("-"),
+    ),
+  );
   return (
     <ChatMarkdownTextContext value={text}>
       {islandState
-        ? renderHastWithIslands(entry.tree, markdownIslandOptions(islandState))
+        ? renderHastWithIslands(tree, markdownIslandOptions(islandState))
         : render.element(entry)}
     </ChatMarkdownTextContext>
   );

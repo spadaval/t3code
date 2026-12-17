@@ -1,3 +1,4 @@
+import { DraftSuggestions } from "~/atelier/chat/DraftSuggestions";
 import { copySnapshot } from "./copySnapshot";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { recordingFile } from "../files/voiceWaveform";
@@ -5159,6 +5160,35 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   return (
     <>
       {composerForm}
+      {routeKind === "draft" &&
+      draftId &&
+      draftId === composerDraftTarget &&
+      !hiddenThread &&
+      !backgroundThread &&
+      !isEditingQueuedMessage &&
+      !activePendingUserInput &&
+      !dictationDisabled &&
+      !speechInput.freezesEditor ? (
+        <DraftSuggestions
+          draftId={draftId}
+          read={(id) => {
+            if (
+              id !== draftId ||
+              committedComposerDraftTargetRef.current !== draftId ||
+              resolveLiveComposerDraftTarget(draftId) !== draftId
+            )
+              return null;
+            const session = useComposerDraftStore.getState().getDraftSession(draftId);
+            if (session?.projectId !== activeProjectId || session.environmentId !== environmentId)
+              return null;
+            const snapshot = readComposerSnapshotStable();
+            return snapshot.value === promptRef.current ? snapshot.value : null;
+          }}
+          replace={(expectedText, text) =>
+            applyPromptReplacementStable(0, expectedText.length, text, { expectedText })
+          }
+        />
+      ) : null}
       {addProviderRequest ? (
         <Suspense fallback={null}>
           <LazyComposerAddProviderDialog

@@ -939,6 +939,26 @@ export default defineConfig({
           "t3code/no-mobile-uniwind-theme-escape-hatches": ["error", { allowUniwindTheme: true }],
         },
       },
+      {
+        // This fork keeps the imported English Desk views and their own visual conventions.
+        files: ["apps/web/src/atelier/**/*.{ts,tsx}"],
+        rules: {
+          "t3code/no-untranslated-copy": "off",
+          "t3code/no-native-title-tooltip": "off",
+          "shadcn/no-arbitrary-values": "off",
+          "shadcn/no-restyle": "off",
+        },
+      },
+      {
+        // Isolate the Desk and desktop bridge in the imported component tests.
+        files: ["apps/web/src/atelier/**/*.browser.test.tsx"],
+        rules: { "t3code/no-mock-soup-in-tests": "off" },
+      },
+      {
+        // These comments come from the service contract in spadaval/atelier.
+        files: ["apps/web/src/atelier/desk-api/*.ts"],
+        rules: { "t3code/no-low-value-comments": "off" },
+      },
     ],
     options: {
       reportUnusedDisableDirectives: "error",
