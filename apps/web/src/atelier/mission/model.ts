@@ -26,18 +26,21 @@ const QUIET_MS = 30 * 60 * 1000;
 const ENDED = new Set(["completed", "cancelled", "failed", "interrupted", "rolled_back"]);
 
 const seg = encodeURIComponent;
-/** The Desk reads the page makes, each one the loader's gate admits (t3-custom.mjs, deskReadUrl). */
 export const paths = {
   mission: (repo: string, id: string) => `/api/repos/${seg(repo)}/missions/${seg(id)}`,
+  activity: (repo: string, id: string) => `/api/repos/${seg(repo)}/missions/${seg(id)}/history`,
+  document: (repo: string, path: string, at: string) =>
+    `/api/repos/${seg(repo)}/doc?path=${seg(path)}&at=${seg(at)}`,
   item: (repo: string, id: string) => `/api/repos/${seg(repo)}/items/${seg(id)}`,
-  // The gate takes `ids` as record IDs joined by plain commas.
-  history: (repo: string, ids: string[]) => `/api/history?repo=${seg(repo)}&ids=${ids.join(",")}`,
+  history: (repo: string, ids: string[]) =>
+    `/api/history?repo=${seg(repo)}&ids=${ids.map(seg).join(",")}`,
   thread: (identity: string) => `/api/thread?id=${seg(identity)}&full=1`,
 };
 
-/** Where a mission stands on the page. A proposed plan never reaches it (the sidebar opens its record page, src/sidebar/missions.ts). */
-export type PageState = "running" | "agreed" | "done" | "dropped";
+export type PageState = "running" | "agreed" | "done" | "dropped" | "proposed" | "stopping";
 export function pageState(page: MissionPage): PageState {
+  if (page.mission.state === "proposed") return "proposed";
+  if (page.mission.state === "stop_pending") return "stopping";
   if (page.mission.status === "done") return "done";
   if (page.mission.status === "dropped") return "dropped";
   return page.mission.begun ? "running" : "agreed";
@@ -132,7 +135,6 @@ export function liveWorkers(
   return workers;
 }
 
-/** What a row of *Needs you* opens: an item's Desk page, framed, or a thread. */
 export type Target = { kind: "item"; id: string } | { kind: "thread"; identity: string };
 export type Ask = {
   key: string;
@@ -324,6 +326,7 @@ export function running(w: Worker, now: number): string | null {
  * names the human's decisions and the conditions of `start` that do not hold, in core's words.
  */
 export function startNote(row: ItemRow): string {
+  if (row.needs_human || asksYou(row)) return "needs your decision";
   if (row.startable) return "can start";
   const on = [...row.waiting_on, ...(row.proposal ? [`${row.proposal.branch} to merge`] : [])];
   if (on.length) return `waits on ${on.join(", ")}`;
@@ -331,13 +334,13 @@ export function startNote(row: ItemRow): string {
     ...row.decisions.filter((d) => d.by === "human").map((d) => d.message),
     ...(row.next?.unmet ?? []).map((c) => c.message),
   ];
-  return `cannot start until ${[...new Set(until)].join("; ")}`;
+  return [...new Set(until)].join(" · ") || row.cannot_start.join(" · ") || "not ready to start";
 }
 
 /** *Not started*: its open items, those that can start and those that wait. */
 export function notStarted(page: MissionPage): { rows: ItemRow[]; label: string } {
   const rows = page.items.filter((i) => i.status === "open");
-  const canStart = rows.filter((i) => i.startable).length;
+  const canStart = rows.filter((i) => workAction(page.mission.state, i)?.kind === "start").length;
   const waiting = rows.length - canStart;
   const parts = [
     ...(canStart ? [`${canStart} can start`] : []),
@@ -487,4 +490,35 @@ export const section = (page: MissionPage, heading: string) =>
 export function ago(at: string | number, now: number): string {
   const ms = now - (typeof at === "number" ? at : Date.parse(at));
   return ms < 60_000 ? "just now" : `${span(ms)} ago`;
+}
+
+export function canStart(row: ItemRow) {
+  return (
+    row.status === "open" && row.startable && !row.needs_human && !asksYou(row) && !row.proposal
+  );
+}
+
+export function workAction(state: MissionPage["mission"]["state"], row: ItemRow) {
+  if (state !== "open") return null;
+  if (canStart(row)) return { kind: "start" } as const;
+  if (!row.started) return null;
+  const review = row.status === "in_review";
+  const identity = review ? row.reviewer : row.holder;
+  return identity
+    ? ({ kind: "thread", identity, label: review ? "Review" : "Resume" } as const)
+    : null;
+}
+
+export function groupAgents(agents: Agent[]) {
+  const groups = new Map<string | null, Agent[]>();
+  for (const agent of agents) {
+    const group = groups.get(agent.item);
+    if (group) group.push(agent);
+    else groups.set(agent.item, [agent]);
+  }
+  const order: Role[] = ["lead", "planner", "implementer", "reviewer", "decider"];
+  for (const group of groups.values()) {
+    group.sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
+  }
+  return [...groups.entries()];
 }

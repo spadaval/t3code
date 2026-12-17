@@ -1,4 +1,5 @@
-import { AtelierEntry } from "~/atelier/integration/AtelierProvider";
+import { AtelierHeader, MissionSidebar } from "~/atelier/sidebar/MissionSidebar";
+import { useMissionSidebar } from "~/atelier/sidebar/useMissionSidebar";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -528,6 +529,7 @@ function useSidebarThreads(input: {
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly routeRowThreadKey: string | null;
   readonly departingThreadKey: string | null;
+  readonly missionThreads: ReadonlyMap<string, string>;
   // Set in boring mode: the project groups to fold active threads into, in order.
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
@@ -599,8 +601,22 @@ function useSidebarThreads(input: {
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
-  const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
-    partition;
+  const { pinnedThreads, workingThreads, snoozedThreads, settledThreads } = partition;
+  // Mission links only replace ordinary active rows. Search and the native shelves keep all threads.
+  const activeThreads = input.missionThreads.size
+    ? partition.activeThreads.filter(
+        (thread) =>
+          !input.missionThreads.has(thread.id) ||
+          threadShellKey(thread) === routeRowThreadKey ||
+          thread.group ||
+          isThreadWorking(thread) ||
+          thread.hasPendingApprovals ||
+          thread.hasPendingUserInput ||
+          thread.pendingSubagentRequest ||
+          (thread.pendingGuestMessageCount ?? 0) > 0 ||
+          thread.hasActionableProposedPlan,
+      )
+    : partition.activeThreads;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
@@ -682,6 +698,7 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
+    activeThreads,
     workingShelfEnabled,
     threads,
     searchableThreads:
@@ -689,7 +706,7 @@ function useSidebarThreads(input: {
         ? partition.searchableThreads
         : [
             ...pinnedThreads,
-            ...activeThreads,
+            ...partition.activeThreads,
             ...workingThreads,
             ...snoozedThreads,
             ...settledThreads,
@@ -1286,6 +1303,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
+  const missionSidebar = useMissionSidebar(
+    scopedProjectGroups.length ? scopedProjectGroups : scopeGroups,
+    listedThreads,
+  );
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
   const searchEnvironmentLabels =
@@ -1449,6 +1470,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
+    missionThreads: missionSidebar.titles,
     folderGroups: boringSidebarEnabled
       ? scopedProjectGroups.length === 0
         ? // An archived project keeps a folder for its active threads, below the rest.
@@ -1456,7 +1478,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : scopedProjectGroups
       : null,
     keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+      scopedProjectGroups.length > 0 ||
+      (group.pinned && !group.archived) ||
+      missionSidebar.projects.has(group.projectKey),
   });
 
   const setThreadGroups = useSetThreadGroups();
@@ -2396,6 +2420,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
   const canShowEmptyState =
     !isSearchingThreads &&
+    missionSidebar.projects.size === 0 &&
     !hasProjectFolders &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
       0 &&
@@ -3729,7 +3754,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
-            <AtelierEntry />
+            <AtelierHeader />
           </SidebarGroup>
         }
       >
@@ -4057,6 +4082,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         onFileDropDraft={handleFileDrop}
                       />,
                     ];
+                    if (projectFolders === null) {
+                      for (const project of missionSidebar.linked) {
+                        items.push(
+                          <MissionSidebar
+                            key={project.group.projectKey}
+                            project={project}
+                            titles={missionSidebar.titles}
+                          />,
+                        );
+                      }
+                    }
                     for (const item of sidebarListItems) {
                       if (item.kind === "group") {
                         const outline = groupOutlines.get(item.key);
@@ -4167,6 +4203,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               onContextMenu={handleProjectFolderContextMenu}
                             />,
                           );
+                          const project = missionSidebar.projects.get(folder.group.projectKey);
+                          if (project && !folder.collapsed) {
+                            items.push(
+                              <MissionSidebar
+                                key={folderRow + ":desk"}
+                                project={project}
+                                titles={missionSidebar.titles}
+                                folderRow={folderRow}
+                              />,
+                            );
+                          }
                           for (const thread of folder.threads) {
                             items.push(renderThreadRow(thread, "active", folderRow));
                           }

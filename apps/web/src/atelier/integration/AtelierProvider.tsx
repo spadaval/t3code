@@ -1,181 +1,43 @@
-import { useLocation, useNavigate } from "@tanstack/react-router";
-import {
-  ArrowLeft,
-  ArrowUpRight,
-  FolderGit2,
-  Inbox,
-  MessagesSquare,
-  PanelsTopLeft,
-  RefreshCw,
-  Settings2,
-  X,
-} from "lucide-react";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { useNavigate } from "@tanstack/react-router";
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { Button } from "~/components/ui/button";
-import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { SettingsSection } from "~/components/settings/settingsLayout";
+import {
+  Dialog,
+  DialogDescription,
+  DialogHeader,
+  DialogPopup,
+  DialogTitle,
+} from "~/components/ui/dialog";
 import { toastManager } from "~/components/ui/toast";
-import { useThreadProjection } from "~/state/entities";
-import { AtelierContext, useAtelier, type Atelier } from "../context";
-import { useCatalog, type DeskSummary } from "../catalog";
+import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { readProjects } from "~/state/entities";
+import { useCatalog } from "../catalog";
+import { startPrompt } from "../chat/draft";
+import { AtelierContext, type Atelier, type Repository } from "../context";
 import {
   defaults,
   parsePreferences,
   preferenceKey,
-  repoKey,
   resolveRepository,
   type Preferences,
 } from "../preferences";
 import { Settings } from "../Settings";
-import { Workspace } from "../views/Workspace";
-import type { Page } from "../views/pages";
-import { mentionIds } from "../chat/references";
-import { findThread, useChildren, useProjectContext } from "./host";
+import type { DeskPage } from "../views/pages";
+import { findThread, useProjectContext } from "./host";
+import { matchingProjects } from "./projects";
 
-type Destination = Page | { type: "overview" } | { type: "settings" };
-type Host = ReturnType<typeof useProjectContext>;
-const Panel = createContext<{
-  show: (page: Destination) => void;
-  settings: ReactNode;
-  status: string;
-} | null>(null);
-
-export function AtelierEntry() {
-  const panel = useContext(Panel);
-  if (!panel) return null;
-  return (
-    <button
-      type="button"
-      onClick={() => panel.show({ type: "overview" })}
-      className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-    >
-      <PanelsTopLeft size={15} />
-      Atelier
-      <span className="ml-auto text-xs text-muted-foreground tabular-nums">{panel.status}</span>
-    </button>
-  );
-}
+const SettingsContext = createContext<ReactNode>(null);
 
 export function AtelierSettings() {
-  const panel = useContext(Panel);
-  return panel ? (
-    <details className="mb-4 border-b pb-3">
-      <summary className="cursor-pointer text-sm font-medium">Atelier</summary>
-      {panel.settings}
-    </details>
+  const settings = useContext(SettingsContext);
+  return settings ? (
+    <SettingsSection id="atelier" title="Atelier Desk">
+      {settings}
+    </SettingsSection>
   ) : null;
-}
-
-function Overview({
-  desks,
-  host,
-  show,
-}: {
-  desks: DeskSummary[];
-  host: Host;
-  show: (page: Destination) => void;
-}) {
-  const { current, openHome, openInbox } = useAtelier();
-  return (
-    <div className="h-full overflow-y-auto px-5 py-4 text-sm">
-      <h3 className="text-xs font-medium text-muted-foreground">Current project</h3>
-      {current ? (
-        <div className="my-3 flex flex-wrap items-center gap-2">
-          <Button variant="outline" onClick={() => openHome(current)}>
-            <FolderGit2 />
-            {current.repo}
-          </Button>
-          {host.ref && (
-            <Button onClick={() => show({ type: "thread", repo: current })}>
-              <MessagesSquare />
-              This thread
-            </Button>
-          )}
-        </div>
-      ) : (
-        <p className="my-3">
-          {host.project
-            ? host.project.title + " has no unique Desk match."
-            : "Select a project to follow its work."}{" "}
-          <button className="cursor-pointer underline" onClick={() => show({ type: "settings" })}>
-            Manage links
-          </button>
-        </p>
-      )}
-      {desks.length === 0 && <p role="status">Connecting to Desk…</p>}
-      {desks.map((summary) => (
-        <section key={summary.desk} className="mt-5 border-t pt-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-1 text-xs text-muted-foreground">
-            <span className="break-all font-mono">{summary.desk}</span>
-            <span>Checked {summary.checked.toLocaleTimeString()}</span>
-          </div>
-          {summary.error && (
-            <p role="alert" className="my-2 break-words text-xs text-destructive">
-              Some data may be stale. {summary.error}
-            </p>
-          )}
-          <button
-            className="mt-2 flex w-full cursor-pointer items-center gap-2 rounded-md py-2 text-left hover:bg-muted"
-            onClick={() => openInbox(summary.desk)}
-          >
-            <Inbox size={16} /> Inbox{" "}
-            <span className="ml-auto text-xs font-medium tabular-nums">
-              {summary.waiting === null ? "Unavailable" : summary.waiting + " waiting"}
-            </span>
-          </button>
-          {summary.repositories.map((repo) => (
-            <button
-              key={repoKey(repo)}
-              className="flex w-full cursor-pointer items-center gap-2 rounded-md py-2 text-left hover:bg-muted"
-              onClick={() => openHome(repo)}
-            >
-              <FolderGit2 size={16} />
-              <span className="min-w-0 flex-1 truncate">{repo.repo}</span>
-              {current && repoKey(repo) === repoKey(current) && (
-                <span className="text-xs text-muted-foreground">Current</span>
-              )}
-              <ArrowUpRight size={14} />
-            </button>
-          ))}
-        </section>
-      ))}
-    </div>
-  );
-}
-
-// Subscribe to transcript changes only while This thread is visible.
-function Detail({
-  page,
-  host,
-  close,
-  back,
-}: {
-  page: Page;
-  host: Host;
-  close: () => void;
-  back: () => void;
-}) {
-  const { repositories, references } = useAtelier();
-  const ref = page.type === "thread" ? host.ref : null;
-  const detail = useThreadProjection(ref);
-  const childrenIds = useChildren(ref);
-  const messages = detail?.projection.messages;
-  const mentioned =
-    references && messages
-      ? mentionIds(
-          messages.filter((m) => m.role === "user" || m.role === "assistant").map((m) => m.text),
-          repositories.map((r) => r.slug),
-        )
-      : [];
-  return (
-    <Workspace
-      page={page}
-      threadId={ref?.threadId ?? null}
-      childrenIds={childrenIds}
-      mentioned={mentioned}
-      back={back}
-      close={close}
-    />
-  );
 }
 
 function readPreferences() {
@@ -186,158 +48,175 @@ function readPreferences() {
   }
 }
 
+function failure(title: string, cause: unknown) {
+  toastManager.add({
+    type: "error",
+    title,
+    description: cause instanceof Error ? cause.message : String(cause),
+  });
+}
+
 export function AtelierProvider({ children }: { children: ReactNode }) {
   const [{ config, error: loadError }, setConfig] = useState(readPreferences);
-  const [error, setError] = useState("");
-  const desks = useCatalog(config);
+  const { summaries, refresh } = useCatalog(config);
   const host = useProjectContext();
   const navigate = useNavigate();
-  const route = useLocation({ select: (l) => l.pathname });
-  const [stack, setStack] = useState<Destination[]>([]);
-  const page = stack.at(-1);
-  const close = () => {
-    setStack([]);
-    setError("");
+  const createDraft = useNewThreadHandler();
+  const [choice, setChoice] = useState<{
+    repo: Repository;
+    id?: string;
+    projects: EnvironmentProject[];
+  } | null>(null);
+  const repositories = summaries.flatMap((d) => d.repositories);
+  const show = (search: DeskPage) => {
+    void navigate({ to: "/desk", search }).catch((e) => failure("Could not open Desk", e));
   };
-  const back = () => {
-    setStack((s) => s.slice(0, -1));
-    setError("");
-  };
-  const show = (next: Destination) => {
-    setError("");
-    setStack((s) => [...s, next]);
-  };
-  const [lastRoute, setLastRoute] = useState(route);
-  if (route !== lastRoute) {
-    setLastRoute(route);
-    close();
-  }
-  const repositories = desks.flatMap((d) => d.repositories);
-  const current = resolveRepository(config, repositories, host.project);
   const save = (next: Preferences) => {
     localStorage.setItem(preferenceKey, JSON.stringify(next));
     setConfig({ config: next, error: "" });
-    if (page) setStack([{ type: next.urls.length ? "overview" : "settings" }]);
   };
+  const openSettings = () => {
+    void navigate({ to: "/settings/general" }).catch((e) =>
+      failure("Could not open Atelier settings", e),
+    );
+  };
+  async function draft(repo: Repository, id?: string, selected?: EnvironmentProject) {
+    const title = id ? "Could not prepare " + id : "Could not open a conversation in " + repo.repo;
+    try {
+      const matches = matchingProjects(readProjects(), repo, config, repositories).filter(
+        (p) => p.archivedAt == null,
+      );
+      const project = selected
+        ? matches.find((p) => p.environmentId === selected.environmentId && p.id === selected.id)
+        : matches.length === 1
+          ? matches[0]
+          : undefined;
+      if (!project && !selected && matches.length > 1) {
+        setChoice({ repo, projects: matches, ...(id ? { id } : {}) });
+        return;
+      }
+      if (!project)
+        return failure(
+          title,
+          "No connected T3 project matches " +
+            repo.repo +
+            " on " +
+            repo.desk +
+            ". Open the project and check its link in Settings → General → Atelier Desk.",
+        );
+      const prompt = id ? startPrompt(id) : undefined;
+      if (prompt === null)
+        return failure(
+          title,
+          "Cannot create a start command for item " +
+            id +
+            ". Open the item in Desk and check its ID.",
+        );
+      const result = await createDraft(
+        scopeProjectRef(project.environmentId, project.id),
+        prompt ? { prompt } : {},
+      );
+      if (!result)
+        return failure(
+          title,
+          "T3 could not create a draft in " +
+            project.workspaceRoot +
+            ". Check the project connection and try again.",
+        );
+      if (
+        prompt &&
+        useComposerDraftStore.getState().getComposerDraft(result.draftId)?.prompt !== prompt
+      ) {
+        toastManager.add({
+          type: "info",
+          title: "Existing draft kept",
+          description:
+            "Your draft was left intact. Choose " +
+            id +
+            " under Next up to add the start instructions.",
+        });
+      }
+    } catch (e) {
+      failure(title, e);
+    }
+  }
+  const error = [loadError, ...summaries.map((d) => d.error)].filter(Boolean).join(" · ");
   const api: Atelier = {
-    current,
-    draftRepository: resolveRepository({ ...config, pinnedRepo: null }, repositories, host.project),
+    config,
     repositories,
+    summaries,
+    error,
+    refresh,
+    current: resolveRepository(config, repositories, host.project),
+    draftRepository: resolveRepository({ ...config, pinnedRepo: null }, repositories, host.project),
     references: config.references,
     desks: config.urls,
-    openInbox: (desk) => show({ type: "inbox", desk }),
-    openHome: (repo) => show({ type: "home", repo }),
-    openMission: (desk, repo, id) => show({ type: "mission", desk, repo, id }),
-    openRecord: (desk, repo, id, kind) => show({ type: "record", desk, repo, id, kind }),
+    waiting:
+      summaries.length && !error ? summaries.reduce((n, d) => n + (d.waiting ?? 0), 0) : null,
+    openSettings,
+    openOverview: () => show({ view: "overview" }),
+    openInbox: (desk) => show(desk ? { view: "inbox", desk } : { view: "inbox" }),
+    openHome: ({ desk, repo }) => show({ view: "project", desk, repo }),
+    openMission: (desk, repo, id) => show({ view: "mission", desk, repo, id }),
+    openRecord: (desk, repo, id, kind) => show({ view: kind, desk, repo, id }),
+    newConversation: (repo) => void draft(repo),
+    startWork: (repo, id) => void draft(repo, id),
     async openThread(id) {
       try {
         const { environmentId, threadId } = findThread(id);
         await navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
-        close();
       } catch (e) {
-        const title = "Could not open thread " + id;
-        const description = e instanceof Error ? e.message : String(e);
-        if (page) setError(title + ". " + description);
-        else toastManager.add({ type: "error", title, description });
+        failure("Could not open thread " + id, e);
       }
     },
   };
-  const settings = (
-    <Settings
-      key={JSON.stringify(config)}
-      config={config}
-      save={save}
-      project={host.project}
-      repositories={repositories}
-    />
-  );
-  const count = desks.reduce((total, d) => total + (d.waiting ?? 0), 0);
-  const status = !config.urls.length
-    ? "Set up"
-    : desks.some((d) => d.error)
-      ? "Check Desk"
-      : !desks.length
-        ? "…"
-        : count
-          ? count + " waiting"
-          : "";
-  const title =
-    page?.type === "thread"
-      ? "This thread"
-      : page?.type === "settings"
-        ? "Atelier settings"
-        : "Atelier";
   return (
     <AtelierContext value={api}>
-      <Panel
-        value={{
-          settings,
-          status,
-          show: (next) => show(!config.urls.length ? { type: "settings" } : next),
-        }}
+      <SettingsContext
+        value={
+          <Settings
+            config={config}
+            save={save}
+            project={host.project}
+            repositories={repositories}
+          />
+        }
       >
         {children}
-      </Panel>
-      <Sheet
-        open={!!page}
-        onOpenChange={(open) => {
-          if (!open) close();
-        }}
-      >
-        <SheetPopup
-          side="right"
-          showCloseButton={false}
-          className={page?.type === "home" || page?.type === "mission" ? "max-w-4xl" : "max-w-xl"}
+      </SettingsContext>
+      {choice && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setChoice(null);
+          }}
         >
-          <div className="flex h-12 shrink-0 items-center gap-1 border-b px-3">
-            {stack.length > 1 && (
-              <Button variant="ghost" size="icon" aria-label="Back" onClick={back}>
-                <ArrowLeft />
-              </Button>
-            )}
-            <SheetTitle className="mr-auto">{title}</SheetTitle>
-            {page?.type === "overview" && (
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Refresh Desks"
-                onClick={() => setConfig((s) => ({ ...s, config: { ...s.config } }))}
+          <DialogPopup>
+            <DialogHeader>
+              <DialogTitle>Choose a workspace for {choice.id ?? choice.repo.repo}</DialogTitle>
+              <DialogDescription>
+                More than one T3 project is linked to this repository.
+              </DialogDescription>
+            </DialogHeader>
+            {choice.projects.map((p) => (
+              <button
+                type="button"
+                key={p.environmentId + ":" + p.id}
+                className="flex w-full cursor-pointer flex-col rounded-md px-3 py-2 text-left text-sm hover:bg-accent"
+                onClick={() => {
+                  setChoice(null);
+                  void draft(choice.repo, choice.id, p);
+                }}
               >
-                <RefreshCw />
-              </Button>
-            )}
-            {page?.type !== "settings" && (
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Atelier settings"
-                onClick={() => show({ type: "settings" })}
-              >
-                <Settings2 />
-              </Button>
-            )}
-            {page?.type !== "home" && page?.type !== "mission" && (
-              <Button variant="ghost" size="icon" aria-label="Close Atelier" onClick={close}>
-                <X />
-              </Button>
-            )}
-          </div>
-          {(loadError || error) && (
-            <p className="p-3 text-sm text-destructive" role="alert">
-              {loadError || error}
-            </p>
-          )}
-          <div className="min-h-0 flex-1 overflow-auto">
-            {page?.type === "settings" ? (
-              settings
-            ) : page?.type === "overview" ? (
-              <Overview desks={desks} host={host} show={show} />
-            ) : page ? (
-              <Detail page={page} host={host} back={back} close={close} />
-            ) : null}
-          </div>
-        </SheetPopup>
-      </Sheet>
+                {p.title}
+                <span className="break-all text-xs text-muted-foreground">
+                  {p.workspaceRoot} · {p.environmentId}
+                </span>
+              </button>
+            ))}
+          </DialogPopup>
+        </Dialog>
+      )}
     </AtelierContext>
   );
 }

@@ -1,9 +1,5 @@
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
-// The mission page, drawn over T3's main area in place of the Desk's mission control. Running, it
-// says in one sentence how the mission stands, lists what needs the human with the button that
-// deals with each, shows the threads at work with their latest line, and folds the rest. Done, it
-// shows the Result, a lane per item over time and the merged items, most reviewed first.
-import { AlertTriangle, Check, MessageSquare, User, X } from "lucide-react";
+import { AlertTriangle, Check, ExternalLink, MessageSquare, User, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { HistoryEvent } from "~/atelier/desk-api/HistoryEvent";
 import type { HistoryResponse } from "~/atelier/desk-api/HistoryResponse";
@@ -14,6 +10,8 @@ import { useDeskRead, useDeskReads, type DeskAnswer } from "../react/desk";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
+import { Heading, ReadNotice, Sections } from "../home/parts";
+import { Work, Documents, MissionActivity, MissionConversations } from "./Details";
 import { Kbd } from "~/components/ui/kbd";
 import { Markdown } from "./markdown";
 import * as m from "./model";
@@ -23,9 +21,7 @@ export type MissionPageProps = {
   desk: string;
   repo: string;
   id: string;
-  onClose(): void;
   openThread(identity: string): void;
-  /** Opens an item's Desk page, framed. */
   openItem(id: string): void;
   /** Opens a pull request on the forge. */
   openUrl(url: string): void;
@@ -44,20 +40,23 @@ function useNow(clock: () => number): number {
   return now;
 }
 
+const sections = ["Overview", "Work", "Conversations", "Documents", "Activity"] as const;
+
 export function MissionPage({
   desk,
   repo,
   id,
-  onClose,
   openThread,
   openItem,
   openUrl,
   now: clock = Date.now,
 }: MissionPageProps) {
   const now = useNow(clock);
+  const [view, setView] = useState<(typeof sections)[number]>("Overview");
+  const overview = view === "Overview";
   const read = useDeskRead<MissionRead>(desk, m.paths.mission(repo, id));
   const mission = read.data;
-  const ids = mission ? [id, ...mission.items.map((i) => i.id)] : [];
+  const ids = mission && overview ? [id, ...mission.items.map((i) => i.id)] : [];
   const history = useDeskReads<HistoryResponse>(
     desk,
     ids.length ? [m.paths.history(repo, ids)] : [],
@@ -69,10 +68,12 @@ export function MissionPage({
   const state = mission ? m.pageState(mission) : null;
   const finished = state === "done" || state === "dropped";
   // A finished mission's threads are about something else now; only its merged items' pages are read, for their pull requests.
-  const threadIds = mission && !finished ? m.listedIdentities(mission) : [];
+  const threadIds = mission && overview && !finished ? m.listedIdentities(mission) : [];
   const threadReads = useDeskReads<ThreadInfo>(desk, threadIds.map(m.paths.thread));
   const itemIds =
-    mission && finished ? mission.items.filter((i) => i.status === "done").map((i) => i.id) : [];
+    mission && overview && finished
+      ? mission.items.filter((i) => i.status === "done").map((i) => i.id)
+      : [];
   const itemReads = useDeskReads<ItemPage>(
     desk,
     itemIds.map((item) => m.paths.item(repo, item)),
@@ -93,8 +94,7 @@ export function MissionPage({
       target.closest("input, textarea, [contenteditable]")
     )
       return;
-    if (event.key === "Escape") onClose();
-    else if ((event.key === "l" || event.key === "L") && lead) {
+    if ((event.key === "l" || event.key === "L") && lead) {
       event.preventDefault();
       openThread(lead.identity);
     }
@@ -107,73 +107,101 @@ export function MissionPage({
       tabIndex={-1}
       onKeyDown={onKeyDown}
       data-mission-page={state ?? "loading"}
-      className="@container h-full overflow-y-auto bg-background text-foreground outline-none"
+      className="@container h-full min-h-0 overflow-y-auto scrollbar-gutter-both text-foreground outline-none"
     >
-      <div className="flex flex-col gap-1 px-6 py-5 text-sm @max-[560px]:px-4">
-        <header className="flex min-w-0 items-center gap-2">
-          <h1 className="min-w-0 flex-1 truncate font-semibold text-base" title={`${id}: ${title}`}>
+      <div className="mx-auto flex max-w-5xl flex-col gap-4 px-6 py-5 text-sm @max-[560px]:px-3">
+        <header className="flex min-w-0 flex-wrap items-center gap-3 px-2">
+          <h1
+            className="min-w-[min(100%,16rem)] flex-1 text-lg font-semibold leading-snug [overflow-wrap:anywhere]"
+            title={`${id}: ${title}`}
+          >
             {title}
           </h1>
           {lead ? (
             <Button
               size="xs"
-              variant="outline"
+              variant="default"
               onClick={() => openThread(lead.identity)}
               data-action="lead"
               title={`Open the ${lead.role}'s thread`}
             >
               <MessageSquare />
-              {lead.role === "lead" ? "Lead" : "Planner"}
+              {lead.role === "lead" ? "Talk to lead" : "Talk to planner"}
               <Kbd>L</Kbd>
             </Button>
           ) : null}
           <Button
             size="xs"
             variant="ghost-muted"
-            onClick={onClose}
-            data-action="close"
-            aria-label="Close"
+            onClick={() =>
+              openUrl(`${desk}/r/${encodeURIComponent(repo)}/mission/${encodeURIComponent(id)}`)
+            }
           >
-            <X />
-            <Kbd>Esc</Kbd>
+            <ExternalLink /> Open in browser
           </Button>
         </header>
-        {!mission ? (
-          <p
-            className={read.error ? "text-destructive-foreground" : "text-muted-foreground"}
-            data-mission-error={read.error ? "" : undefined}
-          >
-            {read.error
-              ? `Could not read the mission from ${desk}: ${read.error.message}`
-              : "Reading the mission…"}
-          </p>
-        ) : (
+        <Sections label="Mission views" options={sections} value={view} select={setView} />
+        <ReadNotice read={read} />
+        {read.loading && <p className="px-2 text-muted-foreground">Reading the mission…</p>}
+        {mission && (
           <>
-            {read.error ? (
-              <Note>{`The mission could not be read again from ${desk}, so this is as of ${read.readAt?.toLocaleTimeString() ?? "the last read"}: ${read.error.message}`}</Note>
-            ) : null}
-            {historyError ? (
-              <Note>{`The records' history could not be read, so merge times and lanes are missing: ${historyError.message}`}</Note>
-            ) : null}
-            {finished ? (
-              <Retro
+            {overview && mission.pull_request && (
+              <div className="px-2">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => openUrl(mission.pull_request!.url)}
+                >
+                  <PullRequestGlyph.pullRequest /> Plan #{mission.pull_request.number} ·{" "}
+                  {mission.pull_request.state.toLowerCase()}
+                </Button>
+              </div>
+            )}
+            {mission.fetched.error && (
+              <Note>
+                Fetch {repo} · {mission.fetched.error}
+              </Note>
+            )}
+            {view === "Work" && (
+              <Work
                 mission={mission}
-                events={events}
-                pages={itemReads}
+                desk={desk}
                 repo={repo}
-                now={now}
                 openItem={openItem}
-                openUrl={openUrl}
+                stale={!!read.error}
               />
-            ) : (
-              <Running
-                mission={mission}
-                events={events}
-                threads={threadReads}
-                now={now}
-                openItem={openItem}
-                openThread={openThread}
-              />
+            )}
+            {view === "Conversations" && (
+              <MissionConversations mission={mission} openThread={openThread} />
+            )}
+            {view === "Documents" && <Documents mission={mission} desk={desk} repo={repo} />}
+            {view === "Activity" && (
+              <MissionActivity mission={mission} desk={desk} repo={repo} openItem={openItem} />
+            )}
+            {overview && (
+              <div className="flex flex-col gap-2">
+                {historyError && <Note>{historyError.message}</Note>}
+                {finished ? (
+                  <Retro
+                    mission={mission}
+                    events={events}
+                    pages={itemReads}
+                    repo={repo}
+                    now={now}
+                    openItem={openItem}
+                    openUrl={openUrl}
+                  />
+                ) : (
+                  <Running
+                    mission={mission}
+                    events={events}
+                    threads={threadReads}
+                    now={now}
+                    openItem={openItem}
+                    openThread={openThread}
+                  />
+                )}
+              </div>
             )}
           </>
         )}
@@ -184,7 +212,10 @@ export function MissionPage({
 
 function Note({ children }: { children: ReactNode }) {
   return (
-    <p className="max-w-[75ch] text-destructive-foreground text-xs" data-note="">
+    <p
+      className="max-w-[75ch] px-2 text-destructive-foreground text-xs [overflow-wrap:anywhere]"
+      data-note=""
+    >
       {children}
     </p>
   );
@@ -202,29 +233,6 @@ function Progress({ done, total, word }: { done: number; total: number; word: st
         style={{ width: total ? `${(done / total) * 100}%` : 0 }}
       />
     </span>
-  );
-}
-
-/** A section heading that does not fold: a label, a rule and a count, as T3's section headers. */
-function Heading({
-  children,
-  count,
-  warn,
-}: {
-  children: ReactNode;
-  count?: ReactNode;
-  warn?: boolean;
-}) {
-  return (
-    <h2
-      className={`mt-4 flex h-8 items-center gap-2 px-2 font-medium text-xs ${warn ? "text-warning-foreground" : "text-muted-foreground"}`}
-    >
-      <span className="shrink-0">{children}</span>
-      <span aria-hidden className="h-px min-w-2 flex-1 bg-border" />
-      {count !== undefined ? (
-        <span className="shrink-0 font-normal tabular-nums">{count}</span>
-      ) : null}
-    </h2>
   );
 }
 
@@ -286,15 +294,15 @@ function Running({
     target.kind === "item" ? openItem(target.id) : openThread(target.identity);
   return (
     <>
-      <div className="flex min-w-0 items-center gap-2.5 text-muted-foreground text-xs">
+      <div className="flex min-w-0 items-center gap-2.5 px-2 text-muted-foreground text-xs">
         {state === "running" ? (
           <Badge variant="success" data-state="running">
             <span className="size-1.5 rounded-full bg-success" />
             Running
           </Badge>
         ) : (
-          <Badge variant="info" data-state="agreed">
-            Agreed
+          <Badge variant="info" data-state={state}>
+            {state === "proposed" ? "Proposed" : state === "stopping" ? "Stopping" : "Agreed"}
           </Badge>
         )}
         <Progress done={merged.length} total={items.length} word="done" />
@@ -302,26 +310,69 @@ function Running({
           {merged.length} of {items.length} done
         </span>
       </div>
-      <p className="mt-3 max-w-[75ch] text-pretty text-base leading-normal" data-summary="">
-        {sentence.work}{" "}
-        {t3Error ? null : (
-          <span className={sentence.needs ? "text-warning-foreground" : undefined}>
-            {sentence.warn}
-          </span>
-        )}
-      </p>
+      {state === "proposed" && outcome && (
+        <div className="px-2 [overflow-wrap:anywhere]">
+          <Markdown text={outcome} />
+        </div>
+      )}
+      {state === "stopping" && (
+        <p className="px-2 text-xs text-warning-foreground">
+          Stop pending{mission.stop_on ? ` on ${mission.stop_on}` : ""}.
+        </p>
+      )}
+      {state !== "proposed" && (
+        <p className="max-w-[75ch] px-2 text-pretty text-sm leading-normal" data-summary="">
+          {sentence.work}{" "}
+          {t3Error ? null : (
+            <span className={sentence.needs ? "text-warning-foreground" : undefined}>
+              {sentence.warn}
+            </span>
+          )}
+        </p>
+      )}
       {m.planNotes(mission).map((note) => (
-        <p key={note} className="max-w-[75ch] text-muted-foreground text-xs" data-plan-change="">
+        <p
+          key={note}
+          className="max-w-[75ch] px-2 text-muted-foreground text-xs [overflow-wrap:anywhere]"
+          data-plan-change=""
+        >
           {note}
         </p>
       ))}
+      {mission.plan_reviews.length > 0 && (
+        <Fold name="Plan reviews" label={mission.plan_reviews.length}>
+          {mission.plan_reviews.map((review) => (
+            <div key={review.name} className="mb-3 max-w-[75ch] text-xs [overflow-wrap:anywhere]">
+              <p className="font-medium">
+                Round {review.round} · {review.verdict ?? "No verdict"} · {review.name}
+              </p>
+              {review.findings.map((finding) => (
+                <details key={finding.name} className="mt-1 text-muted-foreground">
+                  <summary className="cursor-pointer">
+                    {finding.open && <span className="text-warning-foreground">Open · </span>}
+                    {finding.title}
+                  </summary>
+                  {finding.text && <Markdown text={finding.text} />}
+                  {finding.answer && (
+                    <p>
+                      {finding.answer.kind === "fixed"
+                        ? `Fixed in ${finding.answer.commit}`
+                        : `Declined · ${finding.answer.reason}`}
+                    </p>
+                  )}
+                </details>
+              ))}
+            </div>
+          ))}
+        </Fold>
+      )}
       {t3Error ? (
         <Note>{`T3 Code's threads could not be read, so threads waiting on you or gone quiet are not shown: ${t3Error}`}</Note>
       ) : null}
       {failed.length ? (
         <Note>{`${failed.length === 1 ? "One thread" : `${failed.length} threads`} could not be read again; what is shown of ${failed.length === 1 ? "it" : "them"} is from the last read that answered: ${failed[0]}`}</Note>
       ) : null}
-      <div className="grid gap-x-8 @min-[1100px]:grid-cols-[minmax(0,75ch)_minmax(0,75ch)]">
+      <div className="mt-3 grid gap-5">
         {asks.length ? (
           <section data-section="needs-you">
             <Heading warn count={asks.length}>
@@ -523,7 +574,7 @@ function Retro({
     : "";
   return (
     <>
-      <div className="flex min-w-0 items-center gap-2.5 text-muted-foreground text-xs">
+      <div className="flex min-w-0 items-center gap-2.5 px-2 text-muted-foreground text-xs">
         <Badge variant="secondary" data-state={dropped ? "dropped" : "done"}>
           {dropped ? <X /> : <Check />}
           {dropped ? "Dropped" : "Done"}
@@ -533,7 +584,7 @@ function Retro({
         </span>
       </div>
       <Heading>Result</Heading>
-      <div className="px-2" data-section="result">
+      <div className="px-2 [overflow-wrap:anywhere]" data-section="result">
         {result ? (
           <Markdown text={result} />
         ) : (
@@ -578,6 +629,9 @@ function Retro({
         Done
       </Heading>
       <section className="flex max-w-[75ch] flex-col" data-section="merged">
+        {[...pages.values()].map(
+          (page) => page.error && <ReadNotice key={page.error.message} read={page} />,
+        )}
         {merged.map(({ item, rounds: n, took, pr }) => (
           <button
             key={item.id}

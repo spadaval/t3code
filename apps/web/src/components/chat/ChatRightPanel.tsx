@@ -1,4 +1,5 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useOpenDeskPanel } from "~/atelier/panel/DeskThreadButton";
 import { previewRuntimeTabId } from "../../browser/previewRuntimeTabId";
 import { usePreviewPanelInlineSize } from "../../hooks/usePreviewPanelInlineSize";
 import { useThreadPreviewState } from "../../previewStateStore";
@@ -7,9 +8,16 @@ import { RightPanelTabs, type RightPanelTabsProps } from "../RightPanelTabs";
 
 type ChatRightPanelProps = Omit<
   RightPanelTabsProps,
-  "mode" | "inlineSize" | "maximized" | "previewSessions" | "desktopByTabId" | "previewRuntimeTabId"
+  | "onAddDesk"
+  | "mode"
+  | "inlineSize"
+  | "maximized"
+  | "previewSessions"
+  | "desktopByTabId"
+  | "previewRuntimeTabId"
 > & {
   readonly threadRef: ScopedThreadRef;
+  readonly isServerThread: boolean;
   readonly sheet: boolean;
   readonly maximized: boolean;
   readonly workspaceLayoutElement: HTMLElement | null;
@@ -26,6 +34,7 @@ type ChatRightPanelProps = Omit<
 export function ChatRightPanel(props: ChatRightPanelProps) {
   const {
     threadRef,
+    isServerThread,
     sheet,
     workspaceLayoutElement,
     widthStorageKey,
@@ -35,6 +44,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     layoutControls,
     ...tabs
   } = props;
+  const onAddDesk = useOpenDeskPanel(isServerThread ? threadRef : null);
   const inlineSize = usePreviewPanelInlineSize({
     container: workspaceLayoutElement,
     widthStorageKey,
@@ -46,6 +56,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     return (
       <RightPanelTabs
         {...tabs}
+        onAddDesk={onAddDesk}
         mode="inline"
         maximized={maximized}
         inlineSize={inlineSize}
@@ -63,6 +74,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     >
       <RightPanelTabs
         {...tabs}
+        onAddDesk={onAddDesk}
         mode="sheet"
         inlineSize={inlineSize}
         layoutControls={layoutControls}

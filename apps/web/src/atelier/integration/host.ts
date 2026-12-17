@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useShownThreadRouteTarget } from "~/hooks/useShownThreadRouteTarget";
@@ -10,23 +11,27 @@ import { environmentSnapshotAtom } from "~/state/shell";
 export function useProjectContext() {
   const { shownTarget } = useShownThreadRouteTarget();
   const ref = shownTarget?.kind === "server" ? shownTarget.threadRef : null;
-  const workspace = useThreadWorkspace(ref);
   const draft = useComposerDraftStore((s) =>
     shownTarget?.kind === "draft" ? s.getDraftSession(shownTarget.draftId) : null,
   );
+  return { ref, project: useThreadProject(ref, draft) };
+}
+
+export function useThreadProject(
+  ref: ScopedThreadRef | null,
+  draft: ScopedProjectRef | null = null,
+) {
+  const workspace = useThreadWorkspace(ref);
   const project = useProject(
     ref && workspace ? { environmentId: ref.environmentId, projectId: workspace.projectId } : draft,
   );
-  return {
-    ref,
-    project: project
-      ? {
-          key: project.environmentId + ":" + project.id,
-          title: project.title,
-          identity: project.repositoryIdentity?.canonicalKey ?? null,
-        }
-      : null,
-  };
+  return project
+    ? {
+        key: project.environmentId + ":" + project.id,
+        title: project.title,
+        identity: project.repositoryIdentity?.canonicalKey ?? null,
+      }
+    : null;
 }
 
 const threads = Atom.make((get) =>
@@ -51,17 +56,15 @@ export function findThread(id: string) {
   return matches[0]!;
 }
 
-export function useChildren(ref: ReturnType<typeof useProjectContext>["ref"]) {
+export function useChildren(ref: ScopedThreadRef) {
   return useAtomValue(threads, (list) =>
-    !ref
-      ? []
-      : list
-          .filter(
-            (t) =>
-              (t.environmentId === ref.environmentId && t.parent === ref.threadId) ||
-              (t.delegated?.environmentId === ref.environmentId &&
-                t.delegated.threadId === ref.threadId),
-          )
-          .map((t) => t.threadId),
+    list
+      .filter(
+        (t) =>
+          (t.environmentId === ref.environmentId && t.parent === ref.threadId) ||
+          (t.delegated?.environmentId === ref.environmentId &&
+            t.delegated.threadId === ref.threadId),
+      )
+      .map((t) => t.threadId),
   );
 }

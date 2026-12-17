@@ -1,3 +1,4 @@
+import { AtelierContext, emptyAtelier } from "../atelier/context";
 import appCss from "../index.css?inline";
 import {
   createMemoryHistory,
@@ -231,6 +232,105 @@ function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShel
     title: `Thread ${index}`,
   });
 }
+
+it.each([false, true])(
+  "groups linked work and restores native threads on Desk failure (folders %s)",
+  async (folders) => {
+    using stack = new DisposableStack();
+    const previous = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previous));
+    stack.defer(() => localStorage.removeItem("atelier:sidebar:threads"));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: folders });
+    const web = project("web");
+    const other = project("other");
+    vi.mocked(useProjects).mockReturnValue([web, other]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      threadShell(web.id, 1),
+      threadShell(web.id, 2),
+      threadShell(other.id, 3),
+    ]);
+    const desk = "https://desk.test";
+    let offline = false;
+    using _fetch = stubGlobal("fetch", async (url: string) => {
+      if (url !== desk + "/api/sidebar") throw new Error("Unexpected request " + url);
+      if (offline) return Response.json({ error: "maintenance" }, { status: 503 });
+      return Response.json({
+        repos: [
+          {
+            repo: "web",
+            missions: [
+              {
+                id: "web-1",
+                title: "Release search",
+                state: "in_progress",
+                done: 1,
+                total: 2,
+                waiting: 1,
+                threads: [
+                  { role: "lead", identity: "thread-5" },
+                  { role: "reviewer", identity: "thread-1" },
+                ],
+                items: [
+                  { id: "web-2", title: "Search filters", status: "building", threads: [] },
+                  { id: "web-3", title: "Search box", status: "done", threads: [] },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    });
+    const api = {
+      ...emptyAtelier,
+      desks: [desk],
+      repositories: [{ desk, repo: "web", slug: "web", identity: null }],
+      config: {
+        ...emptyAtelier.config,
+        urls: [desk],
+        mappings: { "local:web": "web" },
+        pinnedRepo: "web",
+      },
+      openThread: vi.fn(),
+      openMission: vi.fn(),
+      openRecord: vi.fn(),
+    };
+    await using screen = await render(
+      <AtelierContext value={api}>
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      </AtelierContext>,
+    );
+    await expect.element(screen.getByText("1 waiting")).toBeVisible();
+    await expect.element(screen.getByText("Thread 1")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("Thread 2").first()).toBeVisible();
+    await expect.element(screen.getByText("Thread 3").first()).toBeVisible();
+    const search = screen.getByRole("combobox", { name: "Search threads" });
+    await search.fill("Thread 1");
+    await expect.element(screen.getByRole("option", { name: /Thread 1/ })).toBeVisible();
+    await search.fill("");
+    await screen.getByText("Release search").click();
+    expect(api.openMission).toHaveBeenCalledWith(desk, "web", "web-1");
+    await screen.getByRole("button", { name: "Collapse Release search" }).click();
+    await expect.element(screen.getByText("Search filters")).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Expand Release search" }).click();
+    await screen.getByText("Search filters").click();
+    expect(api.openRecord).toHaveBeenCalledWith(desk, "web", "web-2", "item");
+    await screen.getByText("More role threads (1)").click();
+    await screen.getByText("Thread 1").click();
+    expect(api.openThread).toHaveBeenCalledWith("thread-1");
+    await screen.getByRole("button", { name: "All threads", exact: true }).click();
+    await expect.element(screen.getByText("Release search")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("Thread 1").first()).toBeVisible();
+    await screen.getByText("Show missions").click();
+    await expect.element(screen.getByText("Thread 1")).not.toBeInTheDocument();
+    offline = true;
+    window.dispatchEvent(new Event("focus"));
+    await screen.getByText(/Missions unavailable/).click();
+    await expect.element(screen.getByText(/HTTP 503 maintenance/)).toBeVisible();
+    await expect.element(screen.getByText("Thread 1").first()).toBeVisible();
+  },
+);
 
 describe("sidebar render isolation", () => {
   // regression: #33100 Cmd+J re-rendered every sidebar row, which took hundreds of ms with many threads

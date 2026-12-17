@@ -2,18 +2,15 @@ import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
 import { useDeskRead } from "../react/desk";
 import { parsePreferences, parseUrls } from "../preferences";
+import { SidebarProvider } from "~/components/ui/sidebar";
+import { AtelierContext, emptyAtelier } from "../context";
 import { Workspace } from "./Workspace";
+import { deskSearch } from "./pages";
 
-const { deskGet, openThread } = vi.hoisted(() => ({
+const { deskGet } = vi.hoisted(() => ({
   deskGet: vi.fn<(desk: string, path: string, signal: AbortSignal) => Promise<string>>(),
-  openThread: vi.fn(),
 }));
 vi.mock("../api", () => ({ deskGet }));
-vi.mock("../context", () => ({ useAtelier: () => ({ openThread }) }));
-vi.mock("~/hooks/useHtmlRenderTheme", () => ({
-  useHtmlRenderTheme: () => ({ appearance: "dark", variables: { "--background": "#121212" } }),
-}));
-
 function Read({ desk }: { desk: string }) {
   const read = useDeskRead<string>(desk, "/api/repos");
   return (
@@ -56,46 +53,116 @@ it("rejects the app origin for both new and stored Desk settings", () => {
   );
 });
 
-it("accepts navigation and Escape only from the currently embedded Desk window and origin", async () => {
-  // Load an inert local resource instead of a remote Desk or the app's fallback HTML.
-  const desk = location.origin + "/favicon.ico?desk=";
-  const close = vi.fn();
-  const props = { back: vi.fn(), close, childrenIds: [], mentioned: [], threadId: null };
-  await using screen = await render(<Workspace {...props} page={{ type: "inbox", desk }} />);
-  const frame = screen.container.querySelector("iframe")!;
-  expect(frame.src).toBe(desk + "/embed/inbox");
-  const source = frame.contentWindow!;
-  function send(sender: Window, origin: string, data: object) {
-    window.dispatchEvent(new MessageEvent("message", { source: sender, origin, data }));
-  }
-  const postMessage = vi.spyOn(source, "postMessage");
-  await act(() => {
-    send(source, location.origin, { type: "desk:ready", version: 1 });
-    send(source, location.origin, { type: "desk:navigated", path: "/inbox", title: "Inbox" });
+it("never reads a Desk supplied only by a URL", async () => {
+  const page = deskSearch({
+    view: "item",
+    desk: "https://wrong.test",
+    repo: "sample",
+    id: "sample-42",
   });
-  expect(document.activeElement).toBe(frame);
-  expect(frame.title).toBe("Inbox");
-  expect(postMessage).toHaveBeenCalledWith(
-    { type: "host:theme", scheme: "dark", colors: { background: "#121212" } },
-    location.origin,
+  const before = deskGet.mock.calls.length;
+  const desk = "https://one.test";
+  const config = {
+    ...emptyAtelier,
+    desks: [desk],
+    summaries: [{ desk, checked: new Date(0), waiting: 0, error: "", repositories: [] }],
+  };
+  await using screen = await render(
+    <SidebarProvider>
+      <AtelierContext value={config}>
+        <Workspace page={page} />
+      </AtelierContext>
+    </SidebarProvider>,
   );
-  postMessage.mockRestore();
-  const request = { type: "desk:open-thread", thread: "review" };
-  send(window, location.origin, request);
-  send(source, "https://other.test", request);
-  send(source, location.origin, { ...request, thread: 123 });
-  expect(openThread).not.toHaveBeenCalled();
-  send(source, location.origin, request);
-  expect(openThread).toHaveBeenCalledExactlyOnceWith("review");
-  send(source, location.origin, { type: "desk:key", key: "Escape" });
-  expect(close).toHaveBeenCalledOnce();
-  await screen.rerender(
-    <Workspace
-      {...props}
-      page={{ type: "record", kind: "item", id: "work-1", repo: "a b", desk }}
-    />,
+  expect(screen.container.querySelector("[role=alert]")?.textContent).toContain(
+    "https://wrong.test",
   );
-  expect(screen.container.querySelector("iframe")!.src).toBe(desk + "/embed/r/a%20b/item/work-1");
-  send(source, location.origin, request);
-  expect(openThread).toHaveBeenCalledOnce();
+  expect(deskGet.mock.calls.length).toBe(before);
+});
+
+it("opens a linked item without a thread and limits start to explicit user action", async () => {
+  const repo = { desk: "https://one.test", repo: "project a", identity: null, slug: "project" };
+  const startWork = vi.fn();
+  const config = {
+    ...emptyAtelier,
+    startWork,
+    desks: [repo.desk],
+    repositories: [repo],
+    summaries: [
+      { desk: repo.desk, checked: new Date(0), waiting: 0, error: "", repositories: [repo] },
+    ],
+  };
+  const page = deskSearch({ view: "item", desk: repo.desk, repo: repo.repo, id: "project-42" });
+  deskGet.mockResolvedValue({
+    commit: "abcdef01",
+    row: {
+      status: "open",
+      id: "project-42",
+      title: "Check the sidebar",
+      startable: true,
+      decisions: [],
+      waiting_on: [],
+      cannot_start: [],
+    },
+    decisions: [],
+    done_when: [],
+    reviews: [],
+    t3: { reachable: true },
+    threads: [],
+    body: "Test",
+  } as never);
+  await using screen = await render(
+    <SidebarProvider>
+      <AtelierContext value={config}>
+        <Workspace page={page} />
+      </AtelierContext>
+    </SidebarProvider>,
+  );
+  const start = screen.getByRole("button", { name: "Start work" });
+  await expect.element(start).toBeVisible();
+  expect(deskGet).toHaveBeenLastCalledWith(
+    repo.desk,
+    "/api/repos/project%20a/items/project-42",
+    expect.any(AbortSignal),
+  );
+  expect(startWork).not.toHaveBeenCalled();
+  await start.click();
+  expect(startWork).toHaveBeenCalledWith(repo, "project-42");
+  expect(screen.container.querySelector("iframe")).toBeNull();
+});
+
+it("keeps the originating Desk when two inboxes name the same project and mission", async () => {
+  const desks = ["https://one.test", "https://two.test"];
+  const openMission = vi.fn();
+  const summaries = desks.map((desk) => ({
+    desk,
+    checked: new Date(0),
+    waiting: 0,
+    error: "",
+    repositories: [],
+    inbox: {
+      repos: [],
+      t3: { reachable: true, age_seconds: 0, error: null },
+      news: [
+        {
+          repo: "app",
+          mission: "app-1",
+          title: "Plan on " + desk,
+          kind: "merged" as const,
+          at: "2026-10-01",
+          link: "/r/app/mission/app-1",
+        },
+      ],
+    },
+  }));
+  await using screen = await render(
+    <SidebarProvider>
+      <AtelierContext value={{ ...emptyAtelier, desks, summaries, openMission }}>
+        <Workspace page={{ view: "inbox", desk: "https://two.test" }} />
+      </AtelierContext>
+    </SidebarProvider>,
+  );
+  expect(screen.container.textContent).not.toContain("one.test");
+  await screen.getByRole("button", { name: /Plan on https:\/\/two.test/ }).click();
+  expect(openMission).toHaveBeenCalledExactlyOnceWith("https://two.test", "app", "app-1");
 });

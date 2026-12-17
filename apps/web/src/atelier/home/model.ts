@@ -1,16 +1,14 @@
 // What the project home shows, worked out from the Desk's reads with no React: which missions and
-// loose items go under Now, Next and Later, the order of a mission's items and who holds each, and
-// the strip of the last seven days.
+// loose items go under Now, Next and Later, the order of a mission's items and who holds each.
 import type { Agent } from "~/atelier/desk-api/Agent";
-import type { HistoryEvent } from "~/atelier/desk-api/HistoryEvent";
 import type { ItemRow } from "~/atelier/desk-api/ItemRow";
 import type { MissionRow } from "~/atelier/desk-api/MissionRow";
 import type { Status } from "~/atelier/desk-api/Status";
 
 const seg = encodeURIComponent;
-/** The Desk reads the page makes, each one the loader's gate admits (t3-custom.mjs, deskReadUrl). */
 export const paths = {
   missions: (repo: string) => `/api/repos/${seg(repo)}/missions`,
+  launch: (repo: string) => `/api/launch?repo=${seg(repo)}`,
   roadmap: (repo: string) => `/api/roadmap?repo=${seg(repo)}`,
   week: (repo: string) => `/api/history?repo=${seg(repo)}&days=7`,
   mission: (repo: string, id: string) => `/api/repos/${seg(repo)}/missions/${seg(id)}`,
@@ -41,7 +39,7 @@ const openByPriority = (items: ItemRow[]) =>
 /**
  * Now: agreed missions begun, and started items in no mission. Next: agreed missions with nothing
  * started, and open items in no mission, as one list by priority and then ID. Later: proposed
- * plans. A mission stopping, stopped or done is in none of them.
+ * plans. A pending stop remains visible until it is published.
  */
 export function lanes(missions: MissionRow[], loose: ItemRow[]): Lanes {
   const open = missions.filter((m) => m.state === "open");
@@ -56,14 +54,14 @@ export function lanes(missions: MissionRow[], loose: ItemRow[]): Lanes {
     lane(
       "now",
       "Now",
-      "missions in progress, and started work in no mission",
-      open.filter((m) => m.begun),
+      "work in progress",
+      missions.filter((m) => (m.state === "open" && m.begun) || m.state === "stop_pending"),
       loose.filter((i) => i.started),
     ),
     lane(
       "next",
       "Next",
-      "agreed, nothing started, and open work",
+      "upcoming missions or open items",
       open.filter((m) => !m.begun),
       openByPriority(loose),
     ),
@@ -131,67 +129,3 @@ export function blockedLine(row: ItemRow): string | null {
   if (open.length === 0) return null;
   return `blocked by ${open.map((b) => `${b.id} (${b.status ? statusWord(b.status) : "not found"})`).join(", ")}`;
 }
-
-export type WeekTone = "run" | "ok";
-export type WeekEntry = {
-  id: string;
-  title: string;
-  words: string[];
-  tone: WeekTone;
-  record: "item" | "mission";
-};
-export type Day = { key: string; label: string; entries: WeekEntry[] };
-
-/** The word for a step the strip shows, by its kind and what record it is of; null for one it leaves out. */
-function word(e: HistoryEvent): [string, WeekTone] | null {
-  if (e.kind === "started" && e.record === "item") return ["Started", "run"];
-  if (e.kind === "merged" && e.record === "mission") return ["Plan agreed", "ok"];
-  if (e.kind === "merged" && e.record === "item") return ["Merged", "ok"];
-  if (e.kind === "closed" && e.record === "mission") return ["Mission done", "ok"];
-  return null;
-}
-
-/**
- * The last seven days, oldest first, each with the items started and merged, plans agreed and
- * missions closed that day, in local time. A record with two steps in a day is one entry naming
- * both; finished work comes first in a day. `events` is the history as the Desk gives it, newest first.
- */
-export function week(events: HistoryEvent[], now: number): Day[] {
-  const days: Day[] = [];
-  for (let back = 6; back >= 0; back--) {
-    const d = new Date(now);
-    d.setHours(0, 0, 0, 0);
-    d.setDate(d.getDate() - back);
-    days.push({
-      key: d.toDateString(),
-      label:
-        back === 0
-          ? "Today"
-          : d.toLocaleDateString(undefined, { weekday: "short", day: "numeric" }),
-      entries: [],
-    });
-  }
-  for (const e of [...events].reverse()) {
-    const found = word(e);
-    if (!found || (e.record !== "item" && e.record !== "mission")) continue;
-    const [w, tone] = found;
-    const day = days.find((d) => d.key === new Date(e.at).toDateString());
-    if (!day) continue;
-    const same = day.entries.find((x) => x.id === e.id);
-    if (same) {
-      if (!same.words.includes(w)) same.words.push(w);
-      same.tone = tone;
-      continue;
-    }
-    day.entries.push({ id: e.id, title: e.title ?? e.id, words: [w], tone, record: e.record });
-  }
-  for (const d of days) d.entries.sort((a, b) => Number(b.tone === "ok") - Number(a.tone === "ok"));
-  return days;
-}
-
-/** `Started and merged`: an entry's words as one phrase. */
-export const phrase = (words: string[]) =>
-  words.map((w, at) => (at === 0 ? w : w.toLowerCase())).join(" and ");
-
-/** How many of a day's entries show before "+N more". */
-export const DAY_SHOWN = 6;

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useProjects } from "~/state/entities";
 import { Button } from "~/components/ui/button";
 import { desktopVersion } from "./build";
 import {
@@ -21,6 +22,8 @@ export function Settings({
   project: { key: string; title: string } | null;
   repositories: Repository[];
 }) {
+  const projects = useProjects();
+  const [selectedKey, selectKey] = useState(project?.key ?? "");
   const [input, setInput] = useState(config.urls.join("\n"));
   const [draft, setDraft] = useState(config);
   const [message, setMessage] = useState("");
@@ -40,10 +43,10 @@ export function Settings({
   return (
     <section className="flex flex-col gap-4 p-4 text-sm">
       <div>
-        <h3 className="font-medium">Connect Atelier Desk</h3>
+        <h3 className="font-medium">Desk origins</h3>
         <p className="mt-1 text-xs text-muted-foreground">
-          Enter one origin per line. Allow this window in read_origins and embed_origins on each
-          Desk.
+          Enter one trusted origin per line. Allow <code>{window.location.origin}</code> in each
+          Desk’s <code>read_origins</code>.
         </p>
       </div>
       <textarea
@@ -63,7 +66,7 @@ export function Settings({
         Link record IDs in conversations
       </label>
       <label>
-        Repository
+        Thread panel repository
         <select
           className={field}
           value={draft.pinnedRepo ?? ""}
@@ -76,16 +79,33 @@ export function Settings({
           )}
         </select>
       </label>
-      {project && !draft.pinnedRepo && (
+      {projects.length > 0 && (
         <label>
-          Link for {project.title}
+          T3 project
+          <select className={field} value={selectedKey} onChange={(e) => selectKey(e.target.value)}>
+            <option value="">Choose a project to link</option>
+            {projects.map((p) => (
+              <option key={p.environmentId + ":" + p.id} value={p.environmentId + ":" + p.id}>
+                {p.title} · {p.workspaceRoot} · {p.environmentId}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {selectedKey && (
+        <label>
+          Link for{" "}
+          {selectedKey === project?.key
+            ? project.title
+            : (projects.find((p) => p.environmentId + ":" + p.id === selectedKey)?.title ??
+              selectedKey)}
           <select
             className={field}
-            value={draft.mappings[project.key] ?? "automatic"}
+            value={draft.mappings[selectedKey] ?? "automatic"}
             onChange={(e) => {
               const mappings = { ...draft.mappings };
-              if (e.target.value === "automatic") delete mappings[project.key];
-              else mappings[project.key] = e.target.value;
+              if (e.target.value === "automatic") delete mappings[selectedKey];
+              else mappings[selectedKey] = e.target.value;
               setDraft({ ...draft, mappings });
             }}
           >
@@ -125,7 +145,7 @@ export function Settings({
             try {
               const urls = parseUrls(input.split(/\s+/).filter(Boolean));
               save({ ...draft, urls });
-              setMessage("Saved. Open Atelier to check the connection.");
+              setMessage("Saved. Desk matches are updated automatically.");
             } catch (error) {
               setMessage("Save failed. " + String(error));
             }

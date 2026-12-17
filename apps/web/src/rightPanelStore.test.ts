@@ -402,6 +402,7 @@ describe("rightPanelStore", () => {
           surfaces: [
             linked,
             { ...linked, id: "linked-thread:no-thread", threadId: undefined },
+            { id: "desk", kind: "desk" },
             { id: "hologram:1", kind: "hologram" },
             null,
             { id: "diff", kind: "diff" },
@@ -423,6 +424,7 @@ describe("rightPanelStore", () => {
           label: "fs-17",
           title: null,
         },
+        { id: "desk", kind: "desk" },
         { id: "diff", kind: "diff" },
       ],
     });

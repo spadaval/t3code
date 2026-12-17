@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { deskGet } from "./api";
 import type { InboxResponse } from "./desk-api/InboxResponse";
 import type { ReposResponse } from "./desk-api/ReposResponse";
@@ -10,6 +10,7 @@ export interface DeskSummary {
   waiting: number | null;
   error: string;
   checked: Date;
+  inbox?: InboxResponse;
 }
 
 export async function readDesk(
@@ -55,11 +56,17 @@ export async function readDesk(
     repositories,
     waiting,
     error: [...new Set(errors)].join(" · "),
+    ...(inbox.status === "fulfilled"
+      ? { inbox: inbox.value }
+      : previous?.inbox
+        ? { inbox: previous.inbox }
+        : {}),
     checked: new Date(),
   };
 }
 
 export function useCatalog(config: Preferences) {
+  const reload = useRef<(() => Promise<void>) | null>(null);
   const [state, setState] = useState<{ config: Preferences; desks: DeskSummary[] }>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh the Desk list when the tab regains focus and stop polling on unmount.
   useEffect(() => {
@@ -91,11 +98,16 @@ export function useCatalog(config: Preferences) {
     }
     document.addEventListener("visibilitychange", refresh, { signal });
     window.addEventListener("focus", refresh, { signal });
+    reload.current = refresh;
     void refresh();
     return () => {
+      reload.current = null;
       controller.abort();
       clearTimeout(timer);
     };
   }, [config]);
-  return state?.config === config ? state.desks : [];
+  return {
+    summaries: state?.config === config ? state.desks : [],
+    refresh: () => void reload.current?.(),
+  };
 }

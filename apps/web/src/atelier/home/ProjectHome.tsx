@@ -1,8 +1,3 @@
-import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
-// The project home, drawn over T3's main area in place of the Desk's /home/<repo>: the project as a
-// roadmap without dates, Now, Next and Later, each mission folding open to its items and who holds
-// them, and a strip of the last seven days. Its layout is the Desk's page's, in T3's components and
-// colours; its rules are model.ts.
 import {
   ChevronDown,
   ChevronRight,
@@ -11,170 +6,319 @@ import {
   CircleDot,
   CircleX,
   Eye,
+  GitCommitHorizontal,
+  MessageSquare,
   Play,
   RotateCcw,
   ShieldCheck,
   Target,
-  X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useState } from "react";
 import type { HistoryResponse } from "~/atelier/desk-api/HistoryResponse";
 import type { ItemRow } from "~/atelier/desk-api/ItemRow";
+import type { LaunchResponse } from "~/atelier/desk-api/LaunchResponse";
 import type { MissionPage } from "~/atelier/desk-api/MissionPage";
 import type { MissionRow } from "~/atelier/desk-api/MissionRow";
 import type { MissionsResponse } from "~/atelier/desk-api/MissionsResponse";
 import type { RoadmapResponse } from "~/atelier/desk-api/RoadmapResponse";
 import type { Status } from "~/atelier/desk-api/Status";
 import type { StatusCount } from "~/atelier/desk-api/StatusCount";
-import { ago } from "../mission/model";
+import { useAtelier } from "../context";
+import { ago, span } from "../mission/model";
 import { useDeskRead } from "../react/desk";
 import { Button } from "~/components/ui/button";
-import { Kbd } from "~/components/ui/kbd";
+import { Conversations } from "./Conversations";
+import { Empty, Heading, ReadNotice, rowClass, Sections } from "./parts";
 import * as h from "./model";
 
 export type ProjectHomeProps = {
-  /** The Desk, as `desk.urls` names it, and the repository's name there. */
   desk: string;
   repo: string;
-  onClose(): void;
-  /** Opens a mission: the mission page, or for a proposed plan its record page, framed. */
   openMission(id: string, proposed: boolean): void;
-  /** Opens an item's Desk page, framed. */
   openItem(id: string): void;
-  /** The clock; a fixture gives a fixed one. */
   now?: () => number;
 };
 
-export function ProjectHome({
-  desk,
-  repo,
-  onClose,
-  openMission,
-  openItem,
-  now: clock = Date.now,
-}: ProjectHomeProps) {
-  const missions = useDeskRead<MissionsResponse>(desk, h.paths.missions(repo));
-  const roadmap = useDeskRead<RoadmapResponse>(desk, h.paths.roadmap(repo));
-  const history = useDeskRead<HistoryResponse>(desk, h.paths.week(repo), 30_000);
-  const root = useRef<HTMLDivElement>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Focus the newly mounted repository panel for keyboard navigation.
-  useEffect(() => root.current?.focus({ preventScroll: true }), []);
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key === "Escape") onClose();
-  };
-  const rows = missions.data?.missions ?? [];
-  // The items in no mission are left out while their read fails, with a note: the lanes still show the missions.
-  const all = h.lanes(rows, roadmap.data?.loose ?? []);
-  const proposed = (id: string) => rows.some((m) => m.id === id && m.state === "proposed");
-  const now = clock();
-  const state = missions.data
-    ? all.every((lane) => lane.count === 0)
-      ? "empty"
-      : "shown"
-    : missions.error
-      ? "error"
-      : "loading";
+const sections = ["Desk", "Roadmap", "History", "Activity"] as const;
+
+export function ProjectHome(props: ProjectHomeProps) {
+  const { desk, repo } = props;
+  const [view, setView] = useState<(typeof sections)[number]>("Desk");
+  const history = view === "History";
+  const read = useDeskRead<MissionsResponse>(
+    desk,
+    h.paths.missions(repo) + (history ? "?done=true" : ""),
+    30_000,
+  );
+  const rows = read.data?.missions ?? [];
+  const now = (props.now ?? Date.now)();
+  const fetched = read.data?.fetched;
   return (
     <div
-      ref={root}
-      tabIndex={-1}
-      onKeyDown={onKeyDown}
-      data-project-home={state}
-      className="@container h-full overflow-y-auto scrollbar-gutter-both bg-background text-foreground outline-none"
+      className="@container h-full min-h-0 overflow-y-auto scrollbar-gutter-both text-sm text-foreground"
+      data-project-home={view}
     >
-      <div className="mx-auto flex max-w-[1500px] flex-col gap-1 px-6 py-5 text-sm @max-[560px]:px-4">
-        <header className="flex min-w-0 items-center gap-2">
-          <h1 className="min-w-0 flex-1 truncate font-semibold text-base">{repo}</h1>
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            onClick={onClose}
-            data-action="close"
-            aria-label="Close"
-          >
-            <X />
-            <Kbd>Esc</Kbd>
-          </Button>
-        </header>
-        {!missions.data ? (
-          <p
-            className={missions.error ? "text-destructive-foreground" : "text-muted-foreground"}
-            data-home-error={missions.error ? "" : undefined}
-          >
-            {missions.error
-              ? `Could not read the missions of ${repo} from ${desk}: ${missions.error.message}`
-              : "Reading the project…"}
+      <div className="mx-auto flex max-w-5xl flex-col gap-5 px-6 py-5 @max-[560px]:px-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Sections label="Project views" options={sections} value={view} select={setView} />
+          {fetched?.at && (
+            <span className="px-2 text-xs text-muted-foreground" title={fetched.at}>
+              Fetched {ago(fetched.at, now)}
+            </span>
+          )}
+        </div>
+        <ReadNotice read={read} />
+        {fetched?.error && (
+          <p role="alert" className="break-words px-2 text-xs text-destructive-foreground">
+            Fetch {repo} · {fetched.error}
           </p>
-        ) : (
-          <>
-            {missions.error ? (
-              <Note>{`The missions could not be read again from ${desk}, so they are ${asOf(missions.readAt)}: ${missions.error.message}`}</Note>
-            ) : null}
-            {roadmap.error ? (
-              <Note>{`The items in no mission could not be read${roadmap.data ? ` again, so they are ${asOf(roadmap.readAt)}` : ", so they are left out"}: ${roadmap.error.message}`}</Note>
-            ) : null}
-            {history.error ? (
-              <Note>{`The records' history could not be read${history.data ? ` again, so the last seven days are ${asOf(history.readAt)}` : ", so the last seven days are left out"}: ${history.error.message}`}</Note>
-            ) : null}
-            <div className="flex flex-col gap-5">
-              {all.map((lane) => (
-                <section key={lane.name} data-lane={lane.name} className="mt-3">
-                  <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2 px-0.5">
-                    <h2 className="font-semibold text-sm">{lane.title}</h2>
-                    <span className="text-muted-foreground text-xs tabular-nums">{lane.count}</span>
-                    <span className="text-muted-foreground text-xs">{lane.hint}</span>
-                  </div>
-                  {lane.count === 0 ? (
-                    <p className="px-0.5 text-muted-foreground text-xs">Nothing here.</p>
-                  ) : (
-                    <div className="flex flex-col">
-                      {lane.missions.map((m) => (
-                        <MissionLine
-                          key={m.id}
-                          desk={desk}
-                          repo={repo}
-                          mission={m}
-                          startOpen={h.startsOpen(lane.name, all)}
-                          openMission={openMission}
-                          openItem={openItem}
-                        />
-                      ))}
-                      <LooseItems rows={lane.loose} openItem={openItem} />
-                    </div>
-                  )}
-                </section>
-              ))}
-            </div>
-            {history.data ? (
-              <Week
-                events={history.data.events}
-                now={now}
-                open={(e) =>
-                  e.record === "mission" ? openMission(e.id, proposed(e.id)) : openItem(e.id)
-                }
-              />
-            ) : null}
-            {missions.data.fetched.at ? (
-              <p className="mt-4 text-muted-foreground text-xs">
-                Fetched {ago(missions.data.fetched.at, now)}.
-              </p>
-            ) : null}
-          </>
         )}
+        {view === "Desk" && (
+          <Desk {...props} rows={rows} nowMs={now} missionsLoaded={!!read.data} />
+        )}
+        {view === "Roadmap" && <Roadmap {...props} rows={rows} />}
+        {history && (
+          <section>
+            <Heading count={rows.length}>Finished missions</Heading>
+            {rows.map((mission) => (
+              <MissionLine key={mission.id} {...props} mission={mission} />
+            ))}
+            {read.data && !rows.length && <Empty>No finished missions.</Empty>}
+          </section>
+        )}
+        {view === "Activity" && <Activity {...props} rows={rows} nowMs={now} />}
+        {read.loading && <Empty>Reading missions…</Empty>}
       </div>
     </div>
   );
 }
 
-/** `as of 14:02:11`: when a read kept beside a failed one last answered. */
-const asOf = (at: Date | null) => `as of ${at?.toLocaleTimeString() ?? "the last read"}`;
+type ProjectRead = ProjectHomeProps & { rows: MissionRow[]; nowMs: number };
 
-function Note({ children }: { children: ReactNode }) {
+function Desk(props: ProjectRead & { missionsLoaded: boolean }) {
+  const { repo, desk, openMission, openItem, rows, nowMs } = props;
+  const { repositories, startWork, openThread, openInbox } = useAtelier();
+  const repository = repositories.find((r) => r.desk === desk && r.repo === repo);
+  const launch = useDeskRead<LaunchResponse>(desk, h.paths.launch(repo), 30_000);
+  const data = launch.data;
+  const active = rows.filter((m) => m.state === "open" || m.state === "stop_pending");
+  const [expanded, setExpanded] = useState(false);
   return (
-    <p className="max-w-[75ch] text-destructive-foreground text-xs" data-note="">
-      {children}
-    </p>
+    <>
+      <ReadNotice read={launch} />
+      {launch.loading && <Empty>Reading current work…</Empty>}
+      {data && data.waiting > 0 && (
+        <section>
+          <Heading
+            warn
+            count={data.waiting}
+            action={
+              <Button size="xs" variant="ghost-muted" onClick={() => openInbox(desk)}>
+                Open inbox
+              </Button>
+            }
+          >
+            Needs you
+          </Heading>
+          {props.missionsLoaded &&
+            data.waiting_items.map((item) => {
+              const plan = rows.some((m) => m.id === item.id && m.state === "proposed");
+              return (
+                <button
+                  type="button"
+                  className={`${rowClass} w-full`}
+                  key={item.id}
+                  onClick={() => (plan ? openMission(item.id, true) : openItem(item.id))}
+                >
+                  <Eye className="size-3.5 shrink-0 text-warning-foreground" />
+                  <span className="min-w-0 flex-1 truncate" title={item.title}>
+                    {item.title}
+                  </span>
+                  <span className="shrink-0 text-xs text-warning-foreground">
+                    {plan ? "Review plan" : "Review item"}
+                  </span>
+                </button>
+              );
+            })}
+          {data.threads_waiting.map((thread) => (
+            <button
+              type="button"
+              className={`${rowClass} w-full`}
+              key={thread.identity}
+              onClick={() => openThread(thread.identity)}
+            >
+              <MessageSquare className="size-3.5 shrink-0 text-warning-foreground" />
+              <span className="min-w-0 flex-1 truncate">{thread.title}</span>
+              <span className="text-xs text-warning-foreground">Reply</span>
+            </button>
+          ))}
+        </section>
+      )}
+      {active.length > 0 && (
+        <section>
+          <Heading count={active.length}>Active missions</Heading>
+          {active.map((mission) => (
+            <MissionLine key={mission.id} {...props} mission={mission} />
+          ))}
+        </section>
+      )}
+      <div className="grid gap-6 @min-[860px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <div className="@container flex min-w-0 flex-col gap-6">
+          {data && (
+            <section>
+              <Heading count={data.in_motion.length}>In progress</Heading>
+              {!data.in_motion.length && <Empty>No items in progress.</Empty>}
+              {(expanded ? data.in_motion : data.in_motion.slice(0, 5)).map((item) => {
+                const holder = item.holder;
+                return (
+                  <div key={item.id} className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className={`${rowClass} flex-1`}
+                      onClick={() => openItem(item.id)}
+                    >
+                      <CircleDot className="size-3.5 shrink-0 text-info-foreground" />
+                      <span className="min-w-0">
+                        <span className="line-clamp-2 [overflow-wrap:anywhere]" title={item.title}>
+                          {item.title}
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {item.stage}
+                          {item.age_seconds !== null && ` · ${span(item.age_seconds * 1000)} ago`}
+                          {holder?.title && ` · ${holder.title}`}
+                        </span>
+                      </span>
+                    </button>
+                    {holder && (
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => openThread(holder.identity)}
+                      >
+                        {item.stage.startsWith("in review") ? "Review" : "Resume"}
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+              {data.in_motion.length > 5 && (
+                <Button variant="ghost-muted" size="xs" onClick={() => setExpanded(!expanded)}>
+                  {expanded ? "Show fewer" : `Show all ${data.in_motion.length}`}
+                </Button>
+              )}
+            </section>
+          )}
+          {data && (
+            <section>
+              <Heading>Next up</Heading>
+              {!data.ready.length && <Empty>No items ready to start.</Empty>}
+              {data.ready.map((item) => (
+                <div key={item.id} className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    className={`${rowClass} flex-1`}
+                    onClick={() => openItem(item.id)}
+                  >
+                    <Priority priority={item.priority} />
+                    <span
+                      className="min-w-0 line-clamp-2 [overflow-wrap:anywhere]"
+                      title={item.title}
+                    >
+                      {item.title}
+                    </span>
+                  </button>
+                  {repository && !launch.error && (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => startWork(repository, item.id)}
+                    >
+                      <Play /> Start
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </section>
+          )}
+        </div>
+        <div className="@container flex min-w-0 flex-col gap-6">
+          {repository && <Conversations repo={repository} now={nowMs} />}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Roadmap(props: ProjectHomeProps & { rows: MissionRow[] }) {
+  const { desk, repo, rows, openItem } = props;
+  const roadmap = useDeskRead<RoadmapResponse>(desk, h.paths.roadmap(repo));
+  const all = h.lanes(rows, roadmap.data?.loose ?? []);
+  return (
+    <>
+      <ReadNotice read={roadmap} />
+      {all.map((lane) => (
+        <section key={lane.name} data-lane={lane.name}>
+          <Heading count={lane.count}>{lane.title}</Heading>
+          {lane.missions.map((mission) => (
+            <MissionLine
+              key={mission.id}
+              {...props}
+              mission={mission}
+              startOpen={h.startsOpen(lane.name, all)}
+            />
+          ))}
+          <LooseItems rows={lane.loose} openItem={openItem} />
+          {!lane.count && roadmap.data && <Empty>No {lane.hint}.</Empty>}
+        </section>
+      ))}
+    </>
+  );
+}
+
+function Activity({ repo, desk, rows, openMission, openItem, nowMs }: ProjectRead) {
+  const history = useDeskRead<HistoryResponse>(desk, h.paths.week(repo), 60_000);
+  const [limit, setLimit] = useState(30);
+  const events = history.data?.events ?? [];
+  return (
+    <section>
+      <Heading count={events.length}>Last seven days</Heading>
+      <ReadNotice read={history} />
+      {history.loading && <Empty>Reading activity…</Empty>}
+      {history.data && !events.length && <Empty>No recent activity.</Empty>}
+      {events.slice(0, limit).map((event) => (
+        <button
+          type="button"
+          className={`${rowClass} w-full`}
+          key={event.commit + event.id}
+          disabled={!event.record}
+          onClick={() =>
+            event.record === "mission"
+              ? openMission(
+                  event.id,
+                  rows.some((r) => r.id === event.id && r.state === "proposed"),
+                )
+              : openItem(event.id)
+          }
+        >
+          <GitCommitHorizontal className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate" title={event.subject}>
+            {event.subject}
+          </span>
+          <time
+            className="shrink-0 text-xs text-muted-foreground"
+            dateTime={event.at}
+            title={event.at}
+          >
+            {ago(event.at, nowMs)}
+          </time>
+        </button>
+      ))}
+      {events.length > limit && (
+        <Button size="xs" variant="ghost-muted" onClick={() => setLimit(limit + 30)}>
+          Show more
+        </Button>
+      )}
+    </section>
   );
 }
 
@@ -221,21 +365,20 @@ function ScopeBar({ counts }: { counts: StatusCount[] }) {
   );
 }
 
-const rowClass =
-  "rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-inset";
-
+const lineFocus =
+  "rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 function MissionLine({
   desk,
   repo,
   mission: m,
-  startOpen,
+  startOpen = false,
   openMission,
   openItem,
 }: {
   desk: string;
   repo: string;
   mission: MissionRow;
-  startOpen: boolean;
+  startOpen?: boolean;
   openMission(id: string, proposed: boolean): void;
   openItem(id: string): void;
 }) {
@@ -243,14 +386,21 @@ function MissionLine({
   const total = m.counts.reduce((n, c) => n + c.count, 0);
   const done = m.counts.filter((c) => c.status === "done").reduce((n, c) => n + c.count, 0);
   const proposed = m.state === "proposed";
+  const status = {
+    proposed: "Proposed",
+    open: m.begun ? "In progress" : "Agreed",
+    stopped: "Stopped",
+    stop_pending: "Stopping",
+    done: "Done",
+  }[m.state];
   return (
     <div data-mission-row={m.id} data-open={open ? "" : undefined}>
-      <div className="grid grid-cols-[22px_16px_minmax(0,1fr)_auto_10rem_3rem] items-center gap-2.5 rounded-md py-1 pr-2 pl-1 hover:bg-accent/50 @max-[1000px]:grid-cols-[22px_16px_minmax(0,1fr)_auto_6rem_2.5rem] @max-[560px]:grid-cols-[22px_16px_minmax(0,1fr)_auto_2.5rem]">
+      <div className="grid grid-cols-[22px_16px_minmax(0,1fr)_auto_7rem_3rem] items-center gap-2 rounded-md py-1 pr-2 pl-1 hover:bg-accent/50 @max-[720px]:grid-cols-[22px_16px_minmax(0,1fr)_auto_3rem] @max-[480px]:grid-cols-[22px_16px_minmax(0,1fr)_3rem]">
         <button
           type="button"
           data-action="fold"
           aria-expanded={open}
-          aria-label={open ? "Fold its items" : "Show its items"}
+          aria-label={`${open ? "Hide" : "Show"} items for ${m.title}`}
           onClick={() => setOpen(!open)}
           className="grid size-[22px] cursor-pointer place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
@@ -264,20 +414,22 @@ function MissionLine({
           type="button"
           data-action="mission"
           onClick={() => openMission(m.id, proposed)}
-          title={proposed ? `${m.id}: open its plan` : `${m.id}: open the mission page`}
-          className={`flex min-w-0 cursor-pointer items-baseline gap-2 px-1 py-0.5 text-left ${rowClass}`}
+          title={`${m.id} · ${m.title}`}
+          className={`flex min-w-0 cursor-pointer flex-col gap-0.5 px-1 py-1 text-left ${lineFocus}`}
         >
-          <span className="truncate font-semibold">{m.title}</span>
-          <span className="shrink-0 font-mono text-muted-foreground text-xs">{m.id}</span>
+          <span className="line-clamp-2 font-medium [overflow-wrap:anywhere]">{m.title}</span>
+          <span className="max-w-full truncate text-muted-foreground text-xs">
+            <span className="font-mono">{m.id}</span> · {status}
+          </span>
         </button>
-        <span>
+        <span className="@max-[480px]:hidden">
           {m.waiting.length > 0 ? (
             <span className="whitespace-nowrap text-warning-foreground text-xs">
               {m.waiting.length} need you
             </span>
           ) : null}
         </span>
-        <span className="@max-[560px]:hidden">
+        <span className="@max-[720px]:hidden">
           <ScopeBar counts={m.counts} />
         </span>
         <span className="text-right font-mono text-muted-foreground text-xs tabular-nums">
@@ -303,35 +455,12 @@ function MissionItems({
 }) {
   const page = useDeskRead<MissionPage>(desk, h.paths.mission(repo, id));
   const pad = "pb-2 pl-[2.6rem] @max-[560px]:pl-6";
-  if (!page.data) {
-    return (
-      <p
-        className={`${pad} text-xs ${page.error ? "text-destructive-foreground" : "text-muted-foreground"}`}
-        data-note={page.error ? "" : undefined}
-      >
-        {page.error
-          ? `Could not read the items of ${id}: ${page.error.message}`
-          : "Reading its items…"}
-      </p>
-    );
-  }
-  const { items, threads } = page.data;
-  // A read that fails after one that answered keeps the items it gave, said to be as of then.
-  const stale = page.error ? (
-    <p className={`${pad} text-destructive-foreground text-xs`} data-note="">
-      {`The items of ${id} could not be read again, so they are ${asOf(page.readAt)}: ${page.error.message}`}
-    </p>
-  ) : null;
-  if (items.length === 0)
-    return (
-      <>
-        {stale}
-        <p className={`${pad} text-muted-foreground text-xs`}>No items yet.</p>
-      </>
-    );
+  const { items, threads } = page.data ?? { items: [], threads: [] };
   return (
     <div className={`flex flex-col ${pad}`} data-items={id}>
-      {stale}
+      <ReadNotice read={page} />
+      {page.loading && <Empty>Reading items…</Empty>}
+      {page.data && !items.length && <Empty>No items yet.</Empty>}
       {h.sortItems(items).map((row) => (
         <ItemLine
           key={row.id}
@@ -372,13 +501,13 @@ function Priority({ priority }: { priority: ItemRow["priority"] }) {
 function ItemLine({
   row,
   holder,
-  stage,
+  stage = true,
   priority,
   openItem,
 }: {
   row: ItemRow;
   holder: string | null;
-  stage: boolean;
+  stage?: boolean;
   priority?: boolean;
   openItem(id: string): void;
 }) {
@@ -388,13 +517,15 @@ function ItemLine({
       type="button"
       data-item-row={row.id}
       onClick={() => openItem(row.id)}
-      title={`${row.id}: open its page`}
-      className={`grid min-h-7 w-full cursor-pointer grid-cols-[14px_auto_minmax(0,1fr)_auto] items-center gap-2 px-1.5 py-0.5 text-left ${rowClass}`}
+      title={`${row.id} · ${row.title}`}
+      className={`grid min-h-8 w-full cursor-pointer grid-cols-[14px_auto_minmax(0,1fr)_auto] items-center gap-2 px-1.5 py-0.5 text-left ${lineFocus}`}
     >
       <Glyph status={row.status} />
-      <span className="font-mono text-muted-foreground text-xs">{row.id}</span>
+      <span className="max-w-32 truncate font-mono text-muted-foreground text-xs @max-[480px]:max-w-20">
+        {row.id}
+      </span>
       <span className="truncate">{row.title}</span>
-      <span className="flex min-w-0 items-center gap-2.5 whitespace-nowrap text-muted-foreground text-xs">
+      <span className="flex min-w-0 max-w-60 items-center gap-2.5 whitespace-nowrap @max-[560px]:max-w-24 text-muted-foreground text-xs">
         {blocked ? (
           <span className="text-destructive-foreground @max-[728px]:hidden">{blocked}</span>
         ) : null}
@@ -403,8 +534,12 @@ function ItemLine({
             {holder}
           </span>
         ) : null}
-        {row.needs_human ? <span className="text-warning-foreground">Needs you</span> : null}
-        {stage ? <span>{h.statusWord(row.status, row.approval_note)}</span> : null}
+        {row.needs_human ? (
+          <span className="text-warning-foreground @max-[560px]:hidden">Needs you</span>
+        ) : null}
+        {stage ? (
+          <span className="truncate">{h.statusWord(row.status, row.approval_note)}</span>
+        ) : null}
         {priority ? <Priority priority={row.priority} /> : null}
       </span>
     </button>
@@ -432,89 +567,9 @@ function LooseItems({ rows, openItem }: { rows: ItemRow[]; openItem(id: string):
         <button
           type="button"
           onClick={() => setAll(true)}
-          className={`cursor-pointer self-start px-1.5 py-0.5 text-muted-foreground text-xs ${rowClass}`}
+          className={`cursor-pointer self-start px-1.5 py-0.5 text-muted-foreground text-xs ${lineFocus}`}
         >
           Show {rows.length - shown.length} more
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-function Week({
-  events,
-  now,
-  open,
-}: {
-  events: HistoryResponse["events"];
-  now: number;
-  open(entry: h.WeekEntry): void;
-}) {
-  const days = h.week(events, now);
-  const count = days.reduce((n, d) => n + d.entries.length, 0);
-  return (
-    <section className="mt-7" data-week="">
-      <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2 px-0.5">
-        <h2 className="font-semibold text-sm">This week</h2>
-        <span className="text-muted-foreground text-xs tabular-nums">{count}</span>
-        <span className="text-muted-foreground text-xs">
-          items started and merged, plans agreed, from the record history
-        </span>
-      </div>
-      <div className="grid grid-cols-7 gap-2 @max-[1000px]:grid-cols-4 @max-[560px]:grid-cols-2">
-        {days.map((d) => (
-          <Day key={d.key} day={d} open={open} />
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function Day({ day, open }: { day: h.Day; open(entry: h.WeekEntry): void }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? day.entries : day.entries.slice(0, h.DAY_SHOWN);
-  return (
-    <div
-      data-day={day.key}
-      className={`min-h-22 min-w-0 rounded-lg border border-border p-2 ${day.entries.length ? "bg-card" : ""}`}
-    >
-      <div className="mb-1.5 flex justify-between font-semibold text-muted-foreground text-xs">
-        <span>{day.label}</span>
-        <span className="tabular-nums">{day.entries.length || ""}</span>
-      </div>
-      {shown.map((e) => {
-        const Icon =
-          e.tone === "ok"
-            ? e.record === "mission" && e.words.includes("Mission done")
-              ? CircleCheck
-              : PullRequestGlyph.merged
-            : Play;
-        return (
-          <button
-            key={e.id}
-            type="button"
-            data-entry={e.id}
-            onClick={() => open(e)}
-            title={`${h.phrase(e.words)} ${e.id}: ${e.title}`}
-            className={`grid w-full cursor-pointer grid-cols-[14px_minmax(0,1fr)] items-start gap-1.5 px-0.5 py-1 text-left text-muted-foreground text-xs hover:text-foreground ${rowClass}`}
-          >
-            <Icon
-              className={`mt-px size-3 ${e.tone === "ok" ? "text-success-foreground" : "text-info-foreground"}`}
-              aria-hidden
-            />
-            <span className="line-clamp-2 leading-snug">
-              <b className="font-semibold text-foreground">{h.phrase(e.words)}</b> {e.title}
-            </span>
-          </button>
-        );
-      })}
-      {day.entries.length > shown.length ? (
-        <button
-          type="button"
-          onClick={() => setAll(true)}
-          className={`mt-1 cursor-pointer px-0.5 text-muted-foreground text-xs ${rowClass}`}
-        >
-          +{day.entries.length - shown.length} more
         </button>
       ) : null}
     </div>

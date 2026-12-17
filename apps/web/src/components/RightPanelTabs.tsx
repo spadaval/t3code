@@ -54,6 +54,7 @@ import {
   Files,
   Globe2,
   MessagesSquare,
+  PanelsTopLeft,
   Plus,
   TerminalSquare,
   Volume2Icon,
@@ -185,6 +186,7 @@ export interface RightPanelTabsProps {
   onAddDevice: () => void;
   /** Absent where subagents are not offered (e.g. non-thread pages). */
   onAddSubagents?: (() => void) | undefined;
+  onAddDesk?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -366,6 +368,14 @@ function SurfaceMenuItem(props: {
   return <DisabledReasonTooltip reason={props.disabledReason} trigger={item} />;
 }
 
+const DESK_LABEL = "Desk";
+
+function deskActions(onClick: (() => void) | undefined) {
+  return onClick
+    ? [{ label: DESK_LABEL, icon: PanelsTopLeft, shortcut: "K", available: true as const, onClick }]
+    : [];
+}
+
 function RightPanelEmptyState(props: {
   open: boolean;
   onAddBrowser: () => void;
@@ -379,6 +389,7 @@ function RightPanelEmptyState(props: {
   onAddDevice: () => void;
   /** Absent where subagents are not offered. */
   onAddSubagents?: (() => void) | undefined;
+  onAddDesk?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -456,6 +467,7 @@ function RightPanelEmptyState(props: {
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
     },
+    ...deskActions(props.onAddDesk),
     ...(props.onAddSubagents
       ? [
           {
@@ -681,6 +693,8 @@ function surfaceTitle(
       return `#${surface.number}`;
     case "pull-requests":
       return resolve(msg("Linked items"));
+    case "desk":
+      return DESK_LABEL;
     case "subagents":
       return resolve(msg("Subagents"));
     case "issue":
@@ -785,6 +799,8 @@ function SurfaceIcon({
       );
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
+    case "desk":
+      return <PanelsTopLeft className="size-3 shrink-0" />;
     case "subagents":
       return (
         <>
@@ -1420,6 +1436,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
       onClick: props.onAddDevice,
     },
+    ...deskActions(props.onAddDesk),
     ...(props.onAddSubagents
       ? [
           {
@@ -1901,7 +1918,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                         <SurfaceMenuItem
                           key={action.label}
                           available={action.available}
-                          disabledReason={action.disabledReason}
+                          {...("disabledReason" in action
+                            ? { disabledReason: action.disabledReason }
+                            : {})}
                           shortcut={action.shortcut}
                           {...("onPreload" in action ? { onPreload: action.onPreload } : {})}
                           onClick={action.onClick}
@@ -1990,6 +2009,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
             onAddSubagents={props.onAddSubagents}
+            onAddDesk={props.onAddDesk}
             onAddSideChat={props.onAddSideChat}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}

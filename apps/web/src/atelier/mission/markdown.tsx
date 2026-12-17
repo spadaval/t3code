@@ -1,16 +1,22 @@
-// A mission's sections as written (its Result, Outcome and Success criteria), drawn as React
-// elements with no raw HTML. Records hold paragraphs, bullet and numbered lists, headings, inline
-// code, emphasis and links, and that is all this reads; a link is shown as its text, since the page
-// opens only threads, items and pull requests.
+// Render record Markdown as text and React elements. Never load remote content or execute HTML.
 import type { ReactNode } from "react";
 
-type Block = { kind: "p" | "ul" | "ol" | "h"; lines: string[] };
+type Block = { kind: "p" | "ul" | "ol" | "h" | "code"; lines: string[] };
 
 function blocks(text: string): Block[] {
   const out: Block[] = [];
   let open = null as Block | null;
   for (const raw of text.split("\n")) {
     const line = raw.trimEnd();
+    if (open?.kind === "code") {
+      if (line.trim() === "```") open = null;
+      else open.lines.push(raw);
+      continue;
+    }
+    if (line.trimStart().startsWith("```")) {
+      out.push((open = { kind: "code", lines: [] }));
+      continue;
+    }
     const bullet = /^\s*[-*+]\s+(.*)$/.exec(line);
     const numbered = /^\s*\d+[.)]\s+(.*)$/.exec(line);
     const heading = /^#{1,6}\s+(.*)$/.exec(line);
@@ -83,9 +89,16 @@ function List({ numbered, lines }: { numbered: boolean; lines: string[] }) {
 /** `text` as paragraphs and lists, each at most 75 characters wide. */
 export function Markdown({ text }: { text: string }) {
   return (
-    <div className="flex max-w-[75ch] flex-col gap-2 text-sm leading-relaxed" data-markdown="">
+    <div
+      className="flex min-w-0 max-w-[75ch] flex-col gap-2 text-sm leading-relaxed [overflow-wrap:anywhere]"
+      data-markdown=""
+    >
       {blocks(text).map((block, at) =>
-        block.kind === "p" ? (
+        block.kind === "code" ? (
+          <pre key={at} className="overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs">
+            <code>{block.lines.join("\n")}</code>
+          </pre>
+        ) : block.kind === "p" ? (
           <p key={at}>{inline(block.lines.join(" "))}</p>
         ) : block.kind === "h" ? (
           <p key={at} className="font-medium">

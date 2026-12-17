@@ -4,11 +4,12 @@ import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import "~/index.css";
 import ChatMarkdown from "~/components/ChatMarkdown";
-import { AtelierContext } from "../context";
+import { AtelierContext, emptyAtelier } from "../context";
 import { DraftSuggestions } from "./DraftSuggestions";
 
 const repo = { desk: "https://desk.invalid", repo: "atelier", slug: "atelier", identity: null };
 const context = {
+  ...emptyAtelier,
   current: repo,
   draftRepository: repo,
   repositories: [repo],

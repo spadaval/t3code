@@ -21,18 +21,35 @@ Stop any old script injector before switching. Only one frontend runs at a
 time. If a login service already runs this checkout, just edit the source.
 Vite picks up changes directly. The desktop supplies the backend.
 
-Open Atelier in the sidebar and enter your trusted Desk origins. On each
+Choose **Set up Atelier** in the sidebar or **Settings → General → Atelier Desk**
+and enter your trusted Desk origins. On each
 [Desk](https://github.com/spadaval/atelier/blob/master/docs/architecture/desk.md#cross-origin-reads)
-allow `t3code://app` in `read_origins` for API requests and in `embed_origins`
-for framed pages. Only grant access to trusted origins. Keep the Desk on a
-different origin from the web app.
+allow `t3code://app` in `read_origins` for API requests. The native views need
+no framing permission. Keep the Desk on a different origin from the web app.
+
+## Navigate Atelier
+
+- **Needs you** collects pending decisions, proposals and waiting conversations.
+  **Atelier** lists projects across connected Desks.
+- A linked project opens its Desk without requiring a thread. Expand a mission
+  to reach the lead, current work and associated conversations. Other threads
+  keep their usual T3 controls. **All threads** restores the full list for that
+  project. The full list also returns if mission data is unavailable.
+- Projects match by repository identity. Use the project selector in Atelier
+  settings to link a project explicitly when the match is ambiguous.
+- Open a mission to browse work, conversations, documents and activity.
+  **Start work** prepares a draft for you to review and send. If multiple
+  workspaces match, choose one first. An existing draft keeps its text.
+- From a conversation, open **Desk** in the right panel for context. Actions
+  that change records, including answering decisions, open the trusted Desk
+  in your browser.
 
 ## Maintain the fork
 
 Rebase onto the official tag for the Nightly version you run. Update
 `build.ts` after testing compatibility. The version is displayed in settings.
 The type-only files in `desk-api/` come from `desk/src/api/` at
-`spadaval/atelier@ec1d661396dd39649761d1e4393bbc644270de97`. Refresh the
+`spadaval/atelier@c06d9e2d05ed341a9847c5c2c0e690b69c12b227`. Refresh the
 corresponding types when their API changes. The web build needs no Atelier checkout.
 
 From `apps/web` run the focused tests separately.
